@@ -1,10 +1,16 @@
+type Point = vec3
+type Color = vec3
+struct Hit
+  t: float, p: Point, n: vec3
+  albedo: Color, emitter: bool
+
 shader geometry = """
 // Cornell room, spherical light and a triangle mesh.
 #bvh scene
 const float epsilon = 1e-5, infinity = 10000., PI = 3.14159265359;
 const vec3 light = vec3(0,2,0), emission = vec3(16.86,10.76,8.2) * .15;
 const float radius = .5;
-struct Hit { float t; vec3 p, n, albedo; bool emitter; };
+#type Hit
 
 Hit intersect(vec3 ray, vec3 origin) {
     ray = normalize(ray);

@@ -3,8 +3,8 @@ import "reservoirs.gpu"
 
 let scene = bvh(rig("split_cube.dae").mesh.pos)
 
-let mode = 0, names = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
-let modes = [
+let mode: int = 0, names: string[] = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
+let modes: Passes[] = [
   passes "trace:mis",
   passes "trace:ris",
   passes "trace:initial" -> "trace:spatial",
@@ -13,10 +13,10 @@ let modes = [
 ]
 
 shader trace = """
-uniform vec3 uRay00, uRay01, uRay10, uRay11;
+#uniform ray00, ray01, ray10, ray11
 varying vec3 initialRay;
 vec3 cameraRay(vec2 uv) {
-    return normalize(mix(mix(uRay00,uRay01,uv.y), mix(uRay10,uRay11,uv.y), uv.x));
+    return normalize(mix(mix(ray00,ray01,uv.y), mix(ray10,ray11,uv.y), uv.x));
 }
 #vertex
 in vec2 pos;
@@ -27,7 +27,7 @@ void main() {
 #fragment
 uniform vec3 uEye;
 uniform vec2 uRes;
-uniform float uTime;
+#uniform uTime
 #include "geometry.glsl"
 #include "sampling.glsl"
 #include "reservoir.glsl"

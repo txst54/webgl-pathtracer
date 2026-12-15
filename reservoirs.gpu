@@ -1,10 +1,15 @@
+struct Direct
+  p: Point, target: float, W: float
+  sum: float, depth: float, count: float
+
+struct Indirect
+  p: Point, W: float, L: Color, count: float
+
 shader reservoir = """
 // The compiler packs the records and binds this or the previous frame as needed.
-struct Direct { vec3 p; float target, W, sum, depth, count; };
-struct Indirect { vec3 p; float W; vec3 L; float count; };
 #channel Direct direct
 #channel Indirect indirect
-#channel vec3 surface
+#channel Point surface
 #channel vec3 normalMap
 
 Direct emptyDirect() { return Direct(vec3(0),0.,0.,0.,0.,0.); }
@@ -84,11 +89,11 @@ Indirect samplePath(Hit first, vec3 ray, float seed) {
 """
 
 shader reuse = """
-uniform mat4 uProjMatPrev, uViewMatPrev;
+#uniform projMatPrev, viewMatPrev
 
 // Reproject and reject disocclusions before looking up either reservoir.
 bool reproject(Hit h, out vec2 uv) {
-    vec4 clip = uProjMatPrev * uViewMatPrev * vec4(h.p,1.);
+    vec4 clip = projMatPrev * viewMatPrev * vec4(h.p,1.);
     if (clip.w < epsilon) return false;
     uv = clip.xy / clip.w * .5 + .5;
     if (uv.x < 0. || uv.y < 0. || uv.x >= 1. || uv.y >= 1.) return false;
