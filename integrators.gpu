@@ -1,0 +1,77 @@
+import "scene.gpu"
+import "reservoirs.gpu"
+
+let scene = bvh(rig("split_cube.dae").mesh.pos)
+
+let mode = 0, names = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
+let modes = [
+  passes "trace:mis",
+  passes "trace:ris",
+  passes "trace:initial" -> "trace:spatial",
+  passes "trace:temporal" -> "trace:spatial",
+  passes "trace:temporalGI" -> "trace:spatialGI",
+]
+
+shader trace = """
+uniform vec3 uRay00, uRay01, uRay10, uRay11;
+varying vec3 initialRay;
+vec3 cameraRay(vec2 uv) {
+    return normalize(mix(mix(uRay00,uRay01,uv.y), mix(uRay10,uRay11,uv.y), uv.x));
+}
+#vertex
+in vec2 pos;
+void main() {
+    initialRay = cameraRay(pos * .5 + .5);
+    gl_Position = vec4(pos,0,1);
+}
+#fragment
+uniform vec3 uEye;
+uniform vec2 uRes;
+uniform float uTime;
+#include "geometry.glsl"
+#include "sampling.glsl"
+#include "reservoir.glsl"
+#include "reuse.glsl"
+
+void display(vec3 color) { gl_FragColor = vec4(pow(clamp(color,0.,1.), vec3(.45)),1.); }
+vec3 shade(Hit h, Direct r) { return (h.emitter ? emission : vec3(0)) + directLight(r,h); }
+
+// Keep the bounce hash in a loop as in the WebGL renderer. Constant folding
+// sin() changes the low bits of the seed and selects different samples.
+float firstSeed() {
+    float key = pixelSeed();
+    for (int i = 0; i < 1; i++) key += hashValue(float(i) * 51.19 + 79.);
+    return key;
+}
+
+void mis() { display(path(uEye,initialRay)); }
+void ris() {
+    Hit h = intersect(initialRay,uEye);
+    display(shade(h, candidates(h,firstSeed())));
+}
+void initial() {
+    Hit h = intersect(normalize(initialRay),uEye);
+    put_direct(candidates(h,hashValue(pixelSeed())));
+}
+void temporal() {
+    Hit h = intersect(normalize(initialRay),uEye);
+    put_direct(historyDI(h,pixelSeed()));
+    put_surface(h.p);
+    put_normalMap(h.n);
+}
+void temporalGI() {
+    temporal();
+    vec3 ray = normalize(initialRay);
+    put_indirect(historyGI(intersect(ray,uEye),ray,pixelSeed()));
+}
+void spatial() {
+    Hit h = intersect(initialRay,uEye);
+    display(shade(h, spatialDI(h,firstSeed())));
+}
+void spatialGI() {
+    Hit h = intersect(initialRay,uEye);
+    float seed = pixelSeed();
+    Indirect r = spatialIndirect(h,seed);
+    display(shade(h,spatialDI(h,seed)) + radiance(r,h) * r.W);
+}
+"""

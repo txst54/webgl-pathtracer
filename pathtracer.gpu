@@ -4,18 +4,7 @@ let cam = camera(eye: (0, 0, -10), target: (0, 0, 1)), viewMatPrev = cam.view
 projMatPrev := cam.proj
 let ray00, ray01, ray10, ray11 = [nil, nil, nil, nil]
 
-let tree = bvh(rig("split_cube.dae").mesh.pos), sceneTextureSize = 64, sceneRootIdx = tree.root
-let sceneAllVertices = texture(tree.points, 64), sceneBoundingBoxes = texture(tree.boxes, 64)
-let sceneChildIndices = texture(tree.children, 64), sceneMeshIndices = texture(tree.faces, 64)
-
-let mode = 0, names = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
-let modes = [
-  passes "pathTracer",
-  passes "RIS",
-  passes "ReSTIR_initialPass" -> "ReSTIR_spatialPass",
-  passes "ReSTIR_temporalPass" -> "ReSTIR_spatialPass",
-  passes "ReSTIRGI_temporalPass" -> "ReSTIRGI_spatialPass",
-]
+import "integrators.gpu"
 
 // the shaders' random seed: milliseconds within the current second
 fn millis(): return round(now * 1000) % 1000
