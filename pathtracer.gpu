@@ -1,0 +1,41 @@
+// Path tracer: drag to look, WASD to walk, 1-5 pick a renderer, R starts over.
+canvas(fill: true, title: "WebGL - PathTracer")
+let cam = camera(eye: (0, 0, -10), target: (0, 0, 1)), viewMatPrev = cam.view
+projMatPrev := cam.proj
+let ray00, ray01, ray10, ray11 = [nil, nil, nil, nil]
+
+let tree = bvh(rig("split_cube.dae").mesh.pos), sceneTextureSize = 64, sceneRootIdx = tree.root
+let sceneAllVertices = texture(tree.points, 64), sceneBoundingBoxes = texture(tree.boxes, 64)
+let sceneChildIndices = texture(tree.children, 64), sceneMeshIndices = texture(tree.faces, 64)
+
+let mode = 0, names = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
+let modes = [
+  passes "pathTracer",
+  passes "RIS",
+  passes "ReSTIR_initialPass" -> "ReSTIR_spatialPass",
+  passes "ReSTIR_temporalPass" -> "ReSTIR_spatialPass",
+  passes "ReSTIRGI_temporalPass" -> "ReSTIRGI_spatialPass",
+]
+
+// the shaders' random seed: milliseconds within the current second
+fn millis(): return round(now * 1000) % 1000
+let began = millis(), uTime = 0
+
+let rate = 60, counted = 0, since = 0, ms = 0
+fn show(): hud("FPS: {rate:.1}\nFrame Time: {ms:.2}ms\nSamples: 0\nMode: {names[mode]}")
+hud("FPS: --\nFrame Time: --ms\nSamples: --\nMode: --")
+
+fn aim(): ray00 = cam.ray(-1, -1); ray01 = cam.ray(-1, 1); ray10 = cam.ray(1, -1); ray11 = cam.ray(1, 1)
+on resize: aim()
+on drag: cam.rotate((0, 1, 0), -.01 * mouse.dx); cam.rotate(cam.right, -.01 * mouse.dy); aim()
+on key "1", "2", "3", "4", "5": mode = num(key) - 1; show()
+on key "r": cam.reset(); viewMatPrev = cam.view
+
+on frame
+  let way = normalize((held("w") * -cam.back - held("a") * cam.right + held("s") * cam.back + held("d") * cam.right) * (1, 0, 1))
+  if way: aim(); cam.eye += way * (.05 * 60 / rate)
+  uTime = (millis() - began) * .001
+  run modes[mode]
+  if mode >= 3: viewMatPrev = cam.view
+  counted += 1; ms = (time - since) * 1000
+  if ms >= 500: rate = counted * 1000 / ms; counted = 0; since = time; show()
