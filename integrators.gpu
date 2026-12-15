@@ -8,7 +8,7 @@ let modes = [mis, ris, spatial, spatial, spatialGI]
 fn cameraRay(uv: vec2) -> vec3 = unit(mix(mix(ray00, ray01, uv.y), mix(ray10, ray11, uv.y), uv.x))
 fn initialRay(pos: vec2) -> vec3 = cameraRay(pos * .5 + .5)
 fn display(color: Color) -> Color = clamp(color, 0, 1) ** .45
-fn shade(h: Hit, r: Direct) -> Color = (emission if h.emitter else vec3(0)) + directLight(r, h)
+fn shade(h: Hit, r: Direct) -> Color = (emission() if h.emitter else vec3(0)) + directLight(r, h)
 
 // Match the bounce hash evaluation in the original loop.
 fn firstSeed() -> float

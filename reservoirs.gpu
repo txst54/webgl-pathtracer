@@ -16,7 +16,7 @@ fn importance(point: Point, h: Hit) -> float
 
 fn directLight(r: Direct, h: Hit) -> Color
   if r.sum <= 0: return vec3(0)
-  return emission * (h.albedo / pi) * abs(dot(h.n, unit(r.p - h.p))) * r.W
+  return emission() * (h.albedo / pi) * abs(dot(h.n, unit(r.p - h.p))) * r.W
 
 fn radiance(r: Indirect, h: Hit) -> Color
   let ray = unit(r.p - h.p)

@@ -9,7 +9,8 @@ struct Hit
 
 // Cornell room, spherical light and a triangle mesh.
 let epsilon = .00001, infinity = 10000, radius = .5
-let light: Point = (0, 2, 0), emission: Color = (16.86, 10.76, 8.2) * .15
+let light: Point = (0, 2, 0)
+fn emission() -> Color = (16.86, 10.76, 8.2) * .15
 
 fn intersect(ray: vec3, origin: Point) -> Hit
   ray = unit(ray)
@@ -72,7 +73,7 @@ fn path(origin: Point, ray: vec3) -> Color
     mask /= survive
     let h = intersect(ray, origin)
     if h.t == infinity or (h.emitter and bounce > 0): break
-    if h.emitter: color += emission
+    if h.emitter: color += emission()
     mask *= h.albedo
     origin = h.p + h.n * epsilon
     let l = unit(lightPoint(uTime + bounce * 11.71 + ray.x + ray.y * 91) - h.p)
