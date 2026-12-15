@@ -5,218 +5,166 @@ struct Direct
 struct Indirect
   p: Point, W: float, L: Color, count: float
 
-shader reservoir = """
-// The compiler packs the records and binds this or the previous frame as needed.
-#channel Direct direct
-#channel Indirect indirect
-#channel Point surface
-#channel vec3 normalMap
+fn emptyDirect() -> Direct = Direct(vec3(0), 0, 0, 0, 0, 0)
+fn emptyIndirect() -> Indirect = Indirect(vec3(0), 0, vec3(0), 0)
+fn luminance(L: Color) -> float = dot(L, (.3086, .6094, .0820))
 
-Direct emptyDirect() { return Direct(vec3(0),0.,0.,0.,0.,0.); }
-Indirect emptyIndirect() { return Indirect(vec3(0),0.,vec3(0),0.); }
-float luminance(vec3 L) { return dot(L,vec3(.3086,.6094,.0820)); }
-float importance(vec3 point, Hit h) {
-    vec3 ray = normalize(point - h.p);
-    float visible = intersect(ray,h.p).emitter ? 1. : 0.;
-    return luminance((h.albedo / PI) * abs(dot(h.n,ray)) * visible);
-}
-vec3 directLight(Direct r, Hit h) {
-    if (r.sum <= 0.) return vec3(0);
-    return emission * (h.albedo / PI) * abs(dot(h.n,normalize(r.p - h.p))) * r.W;
-}
-vec3 radiance(Indirect r, Hit h) {
-    vec3 ray = normalize(r.p - h.p);
-    return r.L * ((h.albedo / PI) * dot(h.n,ray) / pdfCosine(ray,h.n));
-}
-Direct candidates(Hit h, float seed) {
-    Direct r = emptyDirect();
-    float base = hashValue(2. * 23. + 79.) + seed;
-    for (int i = 0; i < 2; i++) {
-        float key = base * 17.51 + hashValue(float(i)) * 119.73;
-        vec3 ray, point;
-        if (i == 0) {
-            ray = cosineDirection(key + 11.37, h.n);
-            Hit hit = intersect(ray, h.p + h.n * epsilon);
-            if (!hit.emitter) continue;
-            point = hit.p;
-        } else {
-            point = lightPoint(key + 23.57);
-            ray = normalize(point - h.p);
-        }
-        float b = pdfCosine(ray,h.n), l = pdfLight(ray,h.p);
-        float pdf = i == 0 ? b : l, other = i == 0 ? l : b;
-        float target = importance(point,h);
-        if (dot(h.n,ray) <= epsilon || target <= epsilon || pdf <= epsilon) continue;
-        float w = balance(pdf,other) * target / pdf;
-        r.sum += w;
-        if (random(vec3(1),key + 7.23) < w / r.sum) {
-            r.target = target;
-            r.p = point;
-            r.depth = h.t;
-        }
-    }
-    if (r.sum > 0.) r.W = r.sum / max(r.target,epsilon);
-    r.count = 1.;
-    return r;
-}
+fn importance(point: Point, h: Hit) -> float
+  let ray = unit(point - h.p)
+  let visible = 1 if intersect(ray, h.p).emitter else 0
+  return luminance((h.albedo / pi) * abs(dot(h.n, ray)) * visible)
 
-Indirect samplePath(Hit first, vec3 ray, float seed) {
-    Indirect r = emptyIndirect();
-    vec3 mask = vec3(1), origin = uEye;
-    float survive = 1., pdf = 0.;
-    for (int i = 0; i < 16; i++) {
-        if (roulette(float(i)) >= survive) break;
-        mask /= survive;
-        Hit h = first;
-        if (i > 0) h = intersect(ray, origin);
-        if (h.t == infinity) break;
-        if (i == 1) r.p = h.p;
-        float key = hashValue(float(i) * 51.19 + 79.) + seed;
-        if (i > 0) r.L += mask * directLight(candidates(h,key), h);
-        ray = cosineDirection(key, h.n);
-        float cosine = dot(h.n,ray), p = pdfCosine(ray,h.n);
-        if (i == 0) pdf = p;
-        if (cosine <= 0. || p <= epsilon) break;
-        if (i > 0) mask *= (h.albedo / PI) * cosine / p;
-        survive = min(max(max(mask.x,mask.y),mask.z),1.);
-        origin = h.p + h.n * epsilon;
-    }
-    if (pdf < epsilon || dot(r.L,vec3(1)) < epsilon) return emptyIndirect();
-    r.count = 1.;
-    r.W = 1.;
-    return r;
-}
-"""
+fn directLight(r: Direct, h: Hit) -> Color
+  if r.sum <= 0: return vec3(0)
+  return emission * (h.albedo / pi) * abs(dot(h.n, unit(r.p - h.p))) * r.W
 
-shader reuse = """
-#uniform projMatPrev, viewMatPrev
+fn radiance(r: Indirect, h: Hit) -> Color
+  let ray = unit(r.p - h.p)
+  return r.L * ((h.albedo / pi) * dot(h.n, ray) / pdfCosine(ray, h.n))
 
-// Reproject and reject disocclusions before looking up either reservoir.
-bool reproject(Hit h, out vec2 uv) {
-    vec4 clip = projMatPrev * viewMatPrev * vec4(h.p,1.);
-    if (clip.w < epsilon) return false;
-    uv = clip.xy / clip.w * .5 + .5;
-    if (uv.x < 0. || uv.y < 0. || uv.x >= 1. || uv.y >= 1.) return false;
-    return length(surface(uv) - h.p) <= epsilon;
-}
+// Sample one cosine direction and one point on the light.
+fn candidates(h: Hit, seed: float) -> Direct
+  let r = emptyDirect(), base = hashValue(2 * 23 + 79) + seed
+  for i in 2
+    let key = base * 17.51 + hashValue(i) * 119.73, ray = vec3(0), point = vec3(0)
+    if i == 0
+      ray = cosineDirection(key + 11.37, h.n)
+      let hit = intersect(ray, h.p + h.n * epsilon)
+      if not hit.emitter: continue
+      point = hit.p
+    else
+      point = lightPoint(key + 23.57)
+      ray = unit(point - h.p)
+    let b = pdfCosine(ray, h.n), l = pdfLight(ray, h.p)
+    let pdf = b if i == 0 else l, other = l if i == 0 else b
+    let target = importance(point, h)
+    if dot(h.n, ray) <= epsilon or target <= epsilon or pdf <= epsilon: continue
+    let w = balance(pdf, other) * target / pdf
+    r.sum += w
+    if random(vec3(1), key + 7.23) < w / r.sum
+      r.target = target; r.p = point; r.depth = h.t
+  if r.sum > 0: r.W = r.sum / max(r.target, epsilon)
+  r.count = 1
+  return r
 
-Direct combine(Direct old, Direct cur, float seed, out bool takeCurrent) {
-    Direct r = emptyDirect();
-    float total = old.count * old.target + cur.count * cur.target;
-    takeCurrent = false;
-    for (int i = 0; i < 2; i++) {
-        Direct candidate = old;
-        if (i == 1) candidate = cur;
-        if (candidate.target < epsilon) continue;
-        float w = (candidate.count * candidate.target / total) * candidate.target * candidate.W;
-        r.sum += w;
-        r.count += candidate.count;
-        if (random(vec3(67.71,31.91,83.17), seed + float(i)) < w / r.sum) {
-            r.target = candidate.target;
-            r.p = candidate.p;
-            r.depth = candidate.depth;
-            takeCurrent = i == 1;
-        }
-    }
-    r.W = r.sum / r.target;
-    return r;
-}
+fn samplePath(first: Hit, ray: vec3, seed: float) -> Indirect
+  let r = emptyIndirect(), mask = vec3(1), origin = cam.eye
+  let survive: float = 1, pdf: float = 0
+  for i in 16
+    if roulette(i) >= survive: break
+    mask /= survive
+    let h = first
+    if i > 0: h = intersect(ray, origin)
+    if h.t == infinity: break
+    if i == 1: r.p = h.p
+    let key = hashValue(i * 51.19 + 79) + seed
+    if i > 0: r.L += mask * directLight(candidates(h, key), h)
+    ray = cosineDirection(key, h.n)
+    let cosine = dot(h.n, ray), p = pdfCosine(ray, h.n)
+    if i == 0: pdf = p
+    if cosine <= 0 or p <= epsilon: break
+    if i > 0: mask *= (h.albedo / pi) * cosine / p
+    survive = min(max(mask), 1)
+    origin = h.p + h.n * epsilon
+  if pdf < epsilon or dot(r.L, vec3(1)) < epsilon: return emptyIndirect()
+  r.count = 1; r.W = 1
+  return r
 
-Direct historyDI(Hit h, float seed) {
-    Direct cur = candidates(h,seed);
-    vec2 uv;
-    if (!reproject(h,uv) || dot(normalMap(uv),h.n) < 1. - epsilon) return cur;
-    Direct old = direct(uv);
-    if (old.W < epsilon || abs(cur.depth - old.depth) > .1 * cur.depth) return cur;
-    if (!intersect(normalize(old.p - h.p), h.p + h.n * epsilon).emitter) return cur;
-    old.target = importance(old.p,h);
-    bool takeCurrent;
-    return combine(old,cur,seed,takeCurrent);
-}
+// A negative coordinate marks a rejected sample.
+fn inside(uv: vec2) -> bool = uv.x >= 0 and uv.y >= 0 and uv.x < 1 and uv.y < 1
+fn reproject(h: Hit) -> vec2
+  let clip = projMatPrev * viewMatPrev * (h.p, 1)
+  if clip.w < epsilon: return vec2(-1)
+  let uv = clip.xy / clip.w * .5 + .5
+  if not inside(uv): return vec2(-1)
+  return uv if length(previous(uv).surface - h.p) <= epsilon else vec2(-1)
 
-Indirect historyGI(Hit h, vec3 ray, float seed) {
-    Indirect cur = samplePath(h,ray,seed);
-    vec2 uv;
-    if (!reproject(h,uv)) return cur;
-    Indirect old = indirect(uv);
-    if (old.W < epsilon) return cur;
-    vec3 delta = old.p - h.p;
-    Hit hit = intersect(normalize(delta), h.p + h.n * epsilon);
-    if (abs(length(hit.p - old.p) - length(delta)) > .1 * length(delta)) return cur;
-    // Preserve the reference GI-to-DI conversion, which leaves both counts zero.
-    Direct a = Direct(old.p,luminance(radiance(old,h)),old.W,0.,0.,0.);
-    Direct b = Direct(cur.p,luminance(cur.L),cur.W,0.,0.,0.);
-    bool takeCurrent;
-    Direct merged = combine(a,b,seed,takeCurrent);
-    if (takeCurrent) old = cur;
-    old.W = merged.W;
-    return old;
-}
+struct Selection
+  direct: Direct, takeCurrent: bool
 
-bool neighbor(Hit h, float key, float minDepth, out vec2 uv) {
-    float u = sampleU(key), v = sampleV(key + 1.);
-    vec2 delta = vec2(int(8. * sqrt(u) * cos(2.*PI*u)), int(8. * sqrt(v) * sin(2.*PI*v)));
-    uv = (gl_FragCoord.xy + delta) / uRes;
-    if (uv.x < 0. || uv.y < 0. || uv.x >= 1. || uv.y >= 1.) return false;
-    Hit other = intersect(cameraRay(uv),uEye);
-    float z = abs(other.t - h.t) / h.t;
-    return dot(other.n,h.n) >= .95 && z <= .3 && z >= minDepth && length(other.p - h.p) <= 1.;
-}
+fn combine(old: Direct, cur: Direct, seed: float) -> Selection
+  let r = emptyDirect(), total = old.count * old.target + cur.count * cur.target, takeCurrent = false
+  for i in 2
+    let c = old
+    if i == 1: c = cur
+    if c.target < epsilon: continue
+    let w = (c.count * c.target / total) * c.target * c.W
+    r.sum += w; r.count += c.count
+    if random((67.71, 31.91, 83.17), seed + i) < w / r.sum
+      r.target = c.target; r.p = c.p; r.depth = c.depth
+      takeCurrent = i == 1
+  r.W = r.sum / r.target
+  return Selection(r, takeCurrent)
 
-float drawSample(float seed, int index) {
-    return random(vec3(71.31,67.73,91.83), hashValue(seed + float(index)));
-}
+fn historyDI(h: Hit, seed: float) -> Direct
+  let cur = candidates(h, seed), uv = reproject(h)
+  if uv.x < 0: return cur
+  let last = previous(uv), old = last.direct
+  if dot(last.normalMap, h.n) < 1 - epsilon: return cur
+  if old.W < epsilon or abs(cur.depth - old.depth) > .1 * cur.depth: return cur
+  if not intersect(unit(old.p - h.p), h.p + h.n * epsilon).emitter: return cur
+  old.target = importance(old.p, h)
+  return combine(old, cur, seed).direct
 
-Direct spatialDI(Hit h, float seed) {
-    Direct data[17];
-    data[0] = direct(gl_FragCoord.xy / uRes);
-    int count = 1;
-    float sum = data[0].target;
-    Direct r = emptyDirect();
-    for (int i = 0; i < 16; i++) {
-        vec2 uv;
-        if (!neighbor(h,hashValue(seed + float(i)),0.,uv)) continue;
-        data[count] = direct(uv);
-        sum += data[count].target;
-        count++;
-    }
-    if (sum <= epsilon) return r;
-    for (int i = 0; i < count; i++) {
-        Direct c = data[i];
-        float target = importance(c.p,h), w = (c.target / sum) * target * c.W;
-        r.sum += w;
-        if (drawSample(seed,i) < w / r.sum) {
-            r.p = c.p;
-            r.target = target;
-        }
-    }
-    if (r.sum != 0. && r.target > epsilon) r.W = r.sum / r.target;
-    return r;
-}
+fn historyGI(h: Hit, ray: vec3, seed: float) -> Indirect
+  let cur = samplePath(h, ray, seed), uv = reproject(h)
+  if uv.x < 0: return cur
+  let old = previous(uv).indirect
+  if old.W < epsilon: return cur
+  let delta = old.p - h.p, hit = intersect(unit(delta), h.p + h.n * epsilon)
+  if abs(length(hit.p - old.p) - length(delta)) > .1 * length(delta): return cur
+  // Preserve the reference GI-to-DI conversion, which leaves both counts zero.
+  let a = Direct(old.p, luminance(radiance(old, h)), old.W, 0, 0, 0)
+  let b = Direct(cur.p, luminance(cur.L), cur.W, 0, 0, 0)
+  let merged = combine(a, b, seed)
+  if merged.takeCurrent: old = cur
+  old.W = merged.direct.W
+  return old
 
-Indirect spatialIndirect(Hit h, float seed) {
-    Indirect data[17];
-    data[0] = indirect(gl_FragCoord.xy / uRes);
-    int count = 1;
-    float sum = luminance(data[0].L), weight = 0.;
-    Indirect r = emptyIndirect();
-    for (int i = 0; i < 16; i++) {
-        vec2 uv;
-        if (!neighbor(h,hashValue(seed + float(i)),.1,uv)) continue;
-        Indirect c = indirect(uv);
-        Hit hit = intersect(normalize(c.p - h.p), h.p);
-        if (distance(hit.p,c.p) > epsilon) continue;
-        data[count++] = c;
-        sum += luminance(c.L);
-    }
-    if (sum <= epsilon) return r;
-    for (int i = 0; i < count; i++) {
-        Indirect c = data[i];
-        float w = (luminance(c.L) / sum) * luminance(radiance(c,h)) * c.W;
-        weight += w;
-        if (drawSample(seed,i) < w / weight) r = c;
-    }
-    r.W = weight == 0. || luminance(r.L) <= epsilon ? 0. : weight / luminance(r.L);
-    return r;
-}
-"""
+fn neighbor(h: Hit, key: float, minDepth: float) -> vec2
+  let u = sampleU(key), v = sampleV(key + 1)
+  let delta = trunc((8 * sqrt(u) * cos(2 * pi * u), 8 * sqrt(v) * sin(2 * pi * v)))
+  let uv = (fragCoord.xy + delta) / (width, height)
+  if not inside(uv): return vec2(-1)
+  let other = intersect(cameraRay(uv), cam.eye), z = abs(other.t - h.t) / h.t
+  if dot(other.n, h.n) >= .95 and z <= .3 and z >= minDepth and length(other.p - h.p) <= 1: return uv
+  return vec2(-1)
+
+fn drawSample(seed: float, index: int) -> float = random((71.31, 67.73, 91.83), hashValue(seed + index))
+
+fn spatialDI(h: Hit, seed: float) -> Direct
+  let data: Direct[17] = fill(17, emptyDirect())
+  data[0] = readDirect(fragCoord.xy / (width, height))
+  let count = 1, sum = data[0].target, r = emptyDirect()
+  for i in 16
+    let uv = neighbor(h, hashValue(seed + i), 0)
+    if uv.x < 0: continue
+    data[count] = readDirect(uv)
+    sum += data[count].target; count += 1
+  if sum <= epsilon: return r
+  for i in count
+    let c = data[i], target = importance(c.p, h), w = (c.target / sum) * target * c.W
+    r.sum += w
+    if drawSample(seed, i) < w / r.sum
+      r.p = c.p; r.target = target
+  if r.sum != 0 and r.target > epsilon: r.W = r.sum / r.target
+  return r
+
+fn spatialIndirect(h: Hit, seed: float) -> Indirect
+  let data: Indirect[17] = fill(17, emptyIndirect())
+  data[0] = readIndirect(fragCoord.xy / (width, height))
+  let count = 1, sum = luminance(data[0].L), weight: float = 0, r = emptyIndirect()
+  for i in 16
+    let uv = neighbor(h, hashValue(seed + i), .1)
+    if uv.x < 0: continue
+    let c = readIndirect(uv), hit = intersect(unit(c.p - h.p), h.p)
+    if distance(hit.p, c.p) > epsilon: continue
+    data[count] = c; count += 1
+    sum += luminance(c.L)
+  if sum <= epsilon: return r
+  for i in count
+    let c = data[i], w = (luminance(c.L) / sum) * luminance(radiance(c, h)) * c.W
+    weight += w
+    if drawSample(seed, i) < w / weight: r = c
+  r.W = 0 if weight == 0 or luminance(r.L) <= epsilon else weight / luminance(r.L)
+  return r

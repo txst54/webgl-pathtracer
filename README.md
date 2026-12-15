@@ -5,9 +5,11 @@ Open [localhost:8000](http://localhost:8000) in a WebGPU browser.
 
 Start with [pathtracer.gpu](pathtracer.gpu) and follow its imports. Edit a module and reload.
 
-Use keys 1–5 to select a renderer. Drag to look and move with WASD. [Integrators](integrators.gpu) defines the five pass chains. [Scene and sampling](scene.gpu) and [reservoir reuse](reservoirs.gpu) supply their shared routines. These modules embed GLSL blocks. The compiler generates the BVH bindings and packs records into render targets.
+Use keys 1–5 for MIS, RIS, spatial ReSTIR DI, temporal and spatial ReSTIR DI, or ReSTIR GI. Drag to look, move with WASD and press R to reset the camera.
 
-The script defines `Hit`, `Direct` and `Indirect` once. In the embedded GLSL, `#type Hit` generates the intersection record and `#channel` uses the reservoir records to pack pass outputs. The `#uniform` directive gets camera and time declarations from typed globals.
+[Scene and sampling](scene.gpu) loads the mesh, builds its BVH and traces rays. [Reservoirs](reservoirs.gpu) defines the direct and indirect samples and how to reuse them. [Integrators](integrators.gpu) connects the passes. All four modules use typed script functions, including the GPU code.
 
-See the [language guide](https://github.com/txst54/wgpudl/blob/f98f31abdda6ea95c69953195992aa14ec77c907/LANGUAGE.md) and [comparison tests](https://github.com/txst54/wgpudl/tree/f98f31abdda6ea95c69953195992aa14ec77c907/tests/parity).
+The frame loop selects a function with `draw screen with modes[mode]`. Reading `sample(gather, uv).direct` schedules the selected producer and reads one field of its result. The compiler packs spatial DI, temporal DI and GI into two, four and six RGBA32F attachments respectively. It keeps history for `previous(uv)`. GI needs at least 96 color attachment bytes per sample.
+
+See the [language guide](https://github.com/txst54/wgpudl/blob/243fc0b29d248d76dcf1ebed40b60bdecd5ca734/LANGUAGE.md) and [comparison tests](https://github.com/txst54/wgpudl/tree/243fc0b29d248d76dcf1ebed40b60bdecd5ca734/tests/parity).
 The original implementation remains on [master](https://github.com/txst54/webgl-pathtracer/tree/master).

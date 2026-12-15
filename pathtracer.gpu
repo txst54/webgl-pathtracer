@@ -1,5 +1,5 @@
 // Path tracer: drag to look, WASD to walk, 1-5 pick a renderer, R starts over.
-canvas(fill: true, title: "WebGL - PathTracer")
+canvas(fill: true, origin: "bottom-left", title: "WebGL - PathTracer")
 let cam: Camera = camera(eye: (0, 0, -10), target: (0, 0, 1)), viewMatPrev: mat4 = cam.view
 projMatPrev: mat4 := cam.proj
 let ray00: vec3 = vec3(0), ray01: vec3 = vec3(0)
@@ -26,7 +26,7 @@ on frame
   let way: vec3 = normalize((held("w") * -cam.back - held("a") * cam.right + held("s") * cam.back + held("d") * cam.right) * (1, 0, 1))
   if way: aim(); cam.eye += way * (.05 * 60 / rate)
   uTime = (millis() - began) * .001
-  run modes[mode]
+  draw screen with modes[mode]
   if mode >= 3: viewMatPrev = cam.view
   counted += 1; ms = (time - since) * 1000
   if ms >= 500: rate = counted * 1000 / ms; counted = 0; since = time; show()

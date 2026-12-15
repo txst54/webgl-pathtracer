@@ -1,77 +1,50 @@
 import "scene.gpu"
 import "reservoirs.gpu"
 
-let scene = bvh(rig("split_cube.dae").mesh.pos)
+let mode: int = 0, names = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
+let modes = [mis, ris, spatial, spatial, spatialGI]
 
-let mode: int = 0, names: string[] = ["MIS", "RIS", "ReSTIR DI [Spatial Pass]", "ReSTIR DI", "ReSTIR GI"]
-let modes: Passes[] = [
-  passes "trace:mis",
-  passes "trace:ris",
-  passes "trace:initial" -> "trace:spatial",
-  passes "trace:temporal" -> "trace:spatial",
-  passes "trace:temporalGI" -> "trace:spatialGI",
-]
+// Interpolate normalized corner rays across the two triangles of the screen.
+fn cameraRay(uv: vec2) -> vec3 = unit(mix(mix(ray00, ray01, uv.y), mix(ray10, ray11, uv.y), uv.x))
+fn initialRay(pos: vec2) -> vec3 = cameraRay(pos * .5 + .5)
+fn display(color: Color) -> Color = clamp(color, 0, 1) ** .45
+fn shade(h: Hit, r: Direct) -> Color = (emission if h.emitter else vec3(0)) + directLight(r, h)
 
-shader trace = """
-#uniform ray00, ray01, ray10, ray11
-varying vec3 initialRay;
-vec3 cameraRay(vec2 uv) {
-    return normalize(mix(mix(ray00,ray01,uv.y), mix(ray10,ray11,uv.y), uv.x));
-}
-#vertex
-in vec2 pos;
-void main() {
-    initialRay = cameraRay(pos * .5 + .5);
-    gl_Position = vec4(pos,0,1);
-}
-#fragment
-uniform vec3 uEye;
-uniform vec2 uRes;
-#uniform uTime
-#include "geometry.glsl"
-#include "sampling.glsl"
-#include "reservoir.glsl"
-#include "reuse.glsl"
+// Match the bounce hash evaluation in the original loop.
+fn firstSeed() -> float
+  let seed = pixelSeed()
+  for i in 1: seed += hashValue(i * 51.19 + 79)
+  return seed
 
-void display(vec3 color) { gl_FragColor = vec4(pow(clamp(color,0.,1.), vec3(.45)),1.); }
-vec3 shade(Hit h, Direct r) { return (h.emitter ? emission : vec3(0)) + directLight(r,h); }
+fn mis(initialRay: vec3) -> Color = display(path(cam.eye, initialRay))
+fn ris(initialRay: vec3) -> Color
+  let h = intersect(initialRay, cam.eye)
+  return display(shade(h, candidates(h, firstSeed())))
 
-// Keep the bounce hash in a loop as in the WebGL renderer. Constant folding
-// sin() changes the low bits of the seed and selects different samples.
-float firstSeed() {
-    float key = pixelSeed();
-    for (int i = 0; i < 1; i++) key += hashValue(float(i) * 51.19 + 79.);
-    return key;
-}
+struct Samples
+  direct: Direct
+struct Frame
+  direct: Direct, surface: Point, normalMap: vec3
+struct GlobalFrame
+  direct: Direct, indirect: Indirect
+  surface: Point, normalMap: vec3
 
-void mis() { display(path(uEye,initialRay)); }
-void ris() {
-    Hit h = intersect(initialRay,uEye);
-    display(shade(h, candidates(h,firstSeed())));
-}
-void initial() {
-    Hit h = intersect(normalize(initialRay),uEye);
-    put_direct(candidates(h,hashValue(pixelSeed())));
-}
-void temporal() {
-    Hit h = intersect(normalize(initialRay),uEye);
-    put_direct(historyDI(h,pixelSeed()));
-    put_surface(h.p);
-    put_normalMap(h.n);
-}
-void temporalGI() {
-    temporal();
-    vec3 ray = normalize(initialRay);
-    put_indirect(historyGI(intersect(ray,uEye),ray,pixelSeed()));
-}
-void spatial() {
-    Hit h = intersect(initialRay,uEye);
-    display(shade(h, spatialDI(h,firstSeed())));
-}
-void spatialGI() {
-    Hit h = intersect(initialRay,uEye);
-    float seed = pixelSeed();
-    Indirect r = spatialIndirect(h,seed);
-    display(shade(h,spatialDI(h,seed)) + radiance(r,h) * r.W);
-}
-"""
+fn initial(initialRay: vec3) -> Samples
+  let h = intersect(unit(initialRay), cam.eye)
+  return Samples(candidates(h, hashValue(pixelSeed())))
+fn temporal(initialRay: vec3) -> Frame
+  let h = intersect(unit(initialRay), cam.eye)
+  return Frame(historyDI(h, pixelSeed()), h.p, h.n)
+fn temporalGI(initialRay: vec3) -> GlobalFrame
+  let ray = unit(initialRay), h = intersect(ray, cam.eye), seed = pixelSeed()
+  return GlobalFrame(historyDI(h, seed), historyGI(h, ray, seed), h.p, h.n)
+
+gather := initial if mode == 2 else temporal if mode == 3 else temporalGI
+fn readDirect(uv: vec2) -> Direct = sample(gather, uv).direct
+fn readIndirect(uv: vec2) -> Indirect = sample(gather, uv).indirect
+fn spatial(initialRay: vec3) -> Color
+  let h = intersect(initialRay, cam.eye)
+  return display(shade(h, spatialDI(h, firstSeed())))
+fn spatialGI(initialRay: vec3) -> Color
+  let h = intersect(initialRay, cam.eye), seed = pixelSeed(), r = spatialIndirect(h, seed)
+  return display(shade(h, spatialDI(h, seed)) + radiance(r, h) * r.W)
