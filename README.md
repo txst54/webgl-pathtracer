@@ -1,5 +1,9 @@
 # ReSTIR GI · Abandoned apartment
 
+![Apartment at 48 samples per pixel](captures/apartment.png)
+
+[Leaf detail](captures/leaves.png) · Both captures use the same scene and lighting with different camera positions.
+
 Run these commands in the repository with Python 3.9 or later.
 
 ```sh
