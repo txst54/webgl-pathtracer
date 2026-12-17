@@ -1,0 +1,118 @@
+"""Reconstruction of the cluttered hallway in ReSTIR GI, figures 8 and 13."""
+from math import pi, sin, cos, tau
+from build import Garden, INK, BARK, MOSS, IVY, SILVER
+from models import plant
+from geometry import add, sub, mul, radial, GLASS, MIRROR
+
+WHITE = (1,1,1)
+PLASTER, DAMP, RUST, TIMBER = range(10,14)
+
+
+class Hall(Garden):
+    def beam(self, a, b, width, depth, tint=WHITE, kind=TIMBER):
+        # A sheared plank, with horizontal end cuts.
+        ends = []
+        for p in (a,b):
+            ends.append([add(p,(x*width/2,0,z*depth/2)) for x,z in
+                         [(-1,-1),(1,-1),(1,1),(-1,1)]])
+        for end in ends:
+            self.quad(*end,tint,kind)
+        u,v = ends
+        for i in range(4):
+            self.quad(u[i-1],u[i],v[i],v[i-1],tint,kind)
+
+    def can(self, x,z,h,r,tint):
+        def ring(y): return (x,y,z)
+        self.tube(ring(0),ring(h),r*.9,r,tint,24,RUST)
+        for y in (.01,h*.8,h):
+            self.tube(ring(y),ring(y+.014),r+.008,r+.008,INK,24)
+        for i in range(24):
+            self.tri(ring(h-.04), add(ring(h-.04),radial(i*tau/24,r)),
+                     add(ring(h-.04),radial((i+1)*tau/24,r)),INK)
+
+    def room(self, red=False):
+        box, tube, rnd = self.box, self.tube, self.rand
+        # Daylight enters through the missing balcony door. The camera
+        # faces the short end of the room, away from the opening.
+        box((-1.6,-.12,-3),(1.6,0,5),(.58,.52,.46),9)
+        box((-1.6,0,-3.1),(1.6,3.2,-3),(.69,.65,.57),DAMP)
+        box((-1.65,0,-3),(-1.5,3.2,5),(.73,.69,.6),PLASTER)
+        box((-1.6,0,5),(1.6,3.2,5.1),WHITE,PLASTER)
+        box((1.5,0,-3),(1.65,3.2,-2.28),WHITE,DAMP)
+        box((1.5,0,-.65),(1.65,3.2,5),WHITE,PLASTER)
+        box((1.5,2.71,-2.28),(1.65,3.2,-.65),WHITE,PLASTER)
+        box((1.49,-.15,-2.29),(3.2,-.01,-.64),WHITE,8)
+        for z in (-2.28,-.65):
+            box((1.39,0,z-.06),(1.61,2.8,z+.06),WHITE,TIMBER)
+        for x in (-1.48,1.48):
+            box((x-.025,0,-.65 if x>0 else -3),(x+.025,.11,5),WHITE,TIMBER)
+            box((x-.038,2.93,-3),(x+.038,3.06,5),WHITE,TIMBER)
+        box((-1.6,3.09,-3),(1.6,3.2,5),INK)
+        for i in range(5):
+            for j in range(14):
+                x,z = -.3*5+.6*i,-3+.6*j
+                if (i,j) in [(0,5),(3,2),(4,3)]: continue
+                y = rnd(2.986,3.016)
+                box((x,y,z),(x+.592,3.06,z+.592),mul(WHITE,rnd(.54,.86)),PLASTER)
+        for x in (-.38,-.31,.78):
+            tube((x,0,-2.91),(x,3,-2.91),.032,.032,INK)
+        for j in range(4):
+            a = (-1.48,2.93,1.6-j*.89)
+            for i in range(1,19):
+                t = i/18
+                b = (-1.48+2.96*t,2.93-(.13+j*.07)*sin(pi*t),a[2]-.04)
+                tube(a,b,.006,.006,INK,4)
+                a=b
+        tube((-.14,3,0),(-.14,2.36,0),.009,.009,INK)
+        tube((-.14,2.39,0),(-.14,2.31,0),.045,.075,INK,24)
+        tube((-.14,2.31,0),(-.14,2.22,0),.075,.22,INK,32)
+        tube((-.14,2.304,0),(-.14,2.211,0),.068,.219,(.65,.61,.48),32)
+        self.ball((-.14,2.245,0),.046,(.6,.63,.52))
+        # A small silvered wall mirror and an green glass float.
+        box((-1.496,.58,-1.44),(-1.44,2.25,-.58),WHITE,TIMBER)
+        box((-1.44,.66,-1.37),(-1.43,2.17,-.65),SILVER,MIRROR)
+        self.ball((.62,.123,1.18),.122,(3,.87,1.73),GLASS)
+        if red: box((1.33,0,-.58),(1.41,1.94,1.88),(1.62,.052,.019),PLASTER)
+        for i in range(7):
+            z=.99+i*.16
+            self.beam((.93,0,z),(1.33,1.43+rnd(-.02,.02),z-.13),.055,.145,mul(WHITE,rnd(.48,.88)))
+        for y in (.15,1.16):
+            x=.93+y*.28
+            box((x,y,.86),(x+.076,y+.115,2.04),WHITE,TIMBER)
+        for i in range(5):
+            self.beam((-.99,0,1.52),(-1.45,rnd(.6,2.1),rnd(.65,2.1)),.058,.079)
+            self.beam((rnd(-.66,0),0,-2),(.88,rnd(1.45,2.76),-2.39),.074,.086)
+            self.beam((.98,0,-.46+i*.16),(1.24,.68,-.46+i*.16),.063,.059)
+        for y in (.1,.59):
+            box((.93+y*.4,y,-.53),(1+y*.4,y+.09,.26),WHITE,TIMBER)
+        self.can(-1.04,-2.49,1.16,.36,WHITE)
+        self.can(-.97,-1.51,.28,.144,(2,.83,.48))
+        self.can(.89,.75,.38,.174,(2.6,1.66,.31))
+        self.can(.02,-2.61,.53,.237,WHITE)
+        tube((-1.18,.081,.67),(-.16,.081,1.02),.082,.082,(1.45,1.13,.84),24)
+        for i in range(32):
+            x,z=rnd(-1.32,1.2),rnd(-2.83,2.1)
+            a=(x,.003+i*.00022,z)
+            u,v=radial(i,.18),radial(i+pi/2,.125)
+            self.quad(a,add(a,u),add(add(a,u),v),add(a,v),mul(WHITE,rnd(.36,1.4)),DAMP)
+        for i in range(560):
+            x=self.rng.choice([-1,1])*rnd(.1,1.42)**.89
+            z=rnd(-2.7,1.9)
+            if abs(x)<.75 and z>-.44: continue
+            a=(x,rnd(.004,.016),z)
+            self.leaf(a,add(a,radial(i,rnd(.03,.13),rnd(.01,.05))),radial(i+pi/2,.026),
+                      mul(self.rng.choice([BARK,MOSS,(.46,.25,.073)]),rnd(.3,1)))
+        for i in range(19):
+            self.vine((rnd(.92,1.55),2.96,rnd(-2.32,-.59)),rnd(.48,3.2),.24)
+        for i in range(14):
+            self.vine((rnd(.12,1.39),2.99,rnd(-1.9,.1)),rnd(.13,.48),.18)
+            plant(self,(rnd(.38,1.65),.01,rnd(-2.17,-.62)),rnd(.6,1.68))
+        for i in range(12):
+            plant(self,(1.75,rnd(.02,1.46),rnd(-2.27,-.75)),rnd(1,2))
+
+
+if __name__ == '__main__':
+    for red in (False,True):
+        scene = Hall()
+        scene.room(red)
+        scene.save('bleed' if red else 'corridor')

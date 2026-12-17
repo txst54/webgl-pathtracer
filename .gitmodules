@@ -1,4 +1,4 @@
 [submodule "wgpudl"]
 	path = wgpudl
 	url = https://github.com/txst54/wgpudl.git
-	branch = prototype
+	branch = main

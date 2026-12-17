@@ -1,0 +1,86 @@
+// The builder writes two float4s per BVH node and four per primitive.
+// Convert the flat arrays once, then leave the buffers resident on the GPU.
+fn pack(a: float[]) -> vec4[] = [(a[i*4], a[i*4+1], a[i*4+2], a[i*4+3]) for i in 0..(a.len/4)]
+let nodes = pack(data.nodes), shapes = pack(data.shapes)
+let nodeCount = nodes.len/2
+FAR := 10000
+EPS := .00065
+TINY := .0000001
+DIFFUSE := 0
+MIRROR := 1
+GLASS := 2
+WATER := 3
+LEAF := 4
+let atlas = texture("maps/atlas.jpg"), mask = texture("maps/fern_alpha.png")
+// Tiles 0 and 1 use glTF UVs. Building materials use metre-scale planar mapping.
+fn texel(tile: float, coords: vec2) -> vec3
+  let local = clamp(fract(coords),.0005,.9995)
+  return sample(atlas,((tile%3,floor(tile/3))+local)/3).rgb ** 2.2
+
+fn material(k: float, point: vec3, n: vec3, base: vec3, coords: vec2) -> vec3
+  if k < 5: return base
+  if k < 7: return texel(k-5,coords)
+  let st = point.xz, axis = abs(n)
+  if axis.x == max(axis): st = (point.z,-point.y)
+  else if axis.z == max(axis): st = (point.x,-point.y)
+  let size = 2.8 if k == 9 or k == 10 else 1.8
+  let paint = texel(k-5,st/size)
+  if k == 10
+    let stain = texel(6,st/3.6 + .23)
+    return base*paint*mix(vec3(1),stain, .36+.53*exp(-max(0,point.y)*2))
+  if k == 7: return paint*base*1.6
+  return paint*base
+
+struct Hit
+  t: float, point: vec3, normal: vec3, tint: vec3, kind: float, front: bool
+
+fn cameraRay(uv: vec2) -> vec3
+  let p = (2*uv - 1) * (width / height, -1) * tan(FOV*pi/360)
+  return unit(p.x*cam.right + p.y*cam.up - cam.back)
+
+// A negative skip denotes a leaf. Internal nodes store the index to
+// jump to after a miss. This avoids a per-ray stack, even in dense foliage.
+fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
+  let inv = 1 / (ray + vec3(TINY))
+  let coords = vec2(0)
+  let node = 0, best = limit, normal = vec3(0), kind = 0, color = vec3(0)
+  while node < nodeCount
+    let low = nodes[2*node], high = nodes[2*node+1]
+    let a = (low.xyz - origin - TINY) * inv, b = (high.xyz - origin + TINY) * inv
+    let enter = max(min(a,b)), exit = min(max(a,b))
+    node += 1
+    if exit < max(enter, 0) or enter > best
+      if low.w > 0: node = low.w
+      continue
+    if low.w > 0: continue
+    for i in 4
+      if i >= -low.w: break
+      let k = 4 * (high.w - 1 + i), p = shapes[k], u = shapes[k+1]
+      let delta = origin - p.xyz, t = limit, n = vec3(0)
+      if u.w > 0
+        let along = -dot(delta,ray), disc = along*along - dot(delta,delta) + u.w*u.w
+        if disc <= 0: continue
+        let r = sqrt(disc)
+        t = along-r if along-r > EPS else along+r
+        n = (delta + ray*t) / u.w
+      else
+        let v = shapes[k+2].xyz, h = cross(ray,v), det = dot(u.xyz,h)
+        if abs(det) < TINY: continue
+        let x = dot(delta,h)/det
+        if x < 0 or x > 1: continue
+        let q = cross(delta,u.xyz), y = dot(ray,q)/det
+        if y < 0 or x+y > 1: continue
+        t = dot(v,q)/det
+        if t <= EPS or t >= best: continue
+        if u.w < 0
+          let ab = shapes[k+3]
+          coords = (1-x-y)*(-u.w-1,shapes[k+2].w) + x*ab.xy + y*ab.zw
+          if p.w == 5 and sample(mask,fract(coords)).r < .5: continue
+        n = cross(u.xyz,v)
+      if t <= EPS or t >= best: continue
+      best = t; normal = n; kind = p.w; color = shapes[k+3].xyz
+  if best == limit: return Hit(best,origin+best*ray,UP,vec3(0),0,true)
+  color = material(kind,origin+best*ray,normal,color,coords)
+  if kind >= 5: kind = LEAF if kind == 5 else DIFFUSE
+  let front = dot(ray,normal) < 0
+  return Hit(best, origin + best*ray, normalize(normal if front else -normal), color, kind, front)
