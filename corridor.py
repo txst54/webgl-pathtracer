@@ -1,14 +1,61 @@
 """Reconstruction of the cluttered hallway in ReSTIR GI, figures 8 and 13."""
+from random import Random
 from math import pi, sin, cos, tau
-from build import Garden, INK, BARK, MOSS, IVY, SILVER
+from build import Garden, INK, SILVER
 from models import plant
-from geometry import add, sub, mul, radial, GLASS, MIRROR
+from geometry import add, cross, unit, mul, radial, GLASS, MIRROR
 
 WHITE = (1,1,1)
 PLASTER, DAMP, RUST, TIMBER = range(10,14)
 
 
 class Hall(Garden):
+    def blade(self, base, axis, span, tile, dry=False):
+        """Bend a cutout around its midrib and curl the tip away from the stem."""
+        length = sum(v*v for v in axis)**.5
+        bend = mul(unit(cross(axis,span)), length)
+        # The petiole joins the notch between the two lobes, not the back edge.
+        joint = (.66,.78,.73,.75)[tile]
+        def vertex(u,v):
+            t = (joint-v)/joint
+            p = add(base,add(mul(axis,t),mul(span,u*(1+.14*t))))
+            curl = .16*t*t - .085*abs(u) + .11*u*t
+            if dry: curl *= .48
+            return add(p,mul(bend,curl)), ((tile%2+.5+.5*u)/2,(tile//2+v)/2)
+        def triangle(a,b,c):
+            self.tri(a[0],b[0],c[0],(0,0,0),15 if dry else 14)
+            data = self.primitives[-1][2]
+            data[7],data[11] = -1-a[1][0],a[1][1]
+            data[12:] = [*b[1],*c[1]]
+        for u in (-1,0):
+            for v,w in ((0,.33),(.33,joint),(joint,1)):
+                a,b,c,d = vertex(u,v),vertex(u+1,v),vertex(u+1,w),vertex(u,w)
+                triangle(a,b,c)
+                triangle(a,c,d)
+
+    def vine(self, start, drop, spread=.18):
+        # Phyllotaxis and individual petioles break up regular pairs of leaves.
+        rnd = self.botany.uniform
+        phase, lean = rnd(0,tau),rnd(-.12,.12)
+        a = start
+        t = 0
+        while t < drop:
+            t = min(drop,t+rnd(.048,.113))
+            b = add(start,(lean*t+.078*(sin(4*t+phase)-sin(phase)),-t,
+                           .089*(cos(3*t+phase)-cos(phase))))
+            self.tube(a,b,.0036,.0032,(.068,.081,.018),4)
+            phase2 = phase + t*29 + rnd(-.65,.65)
+            size = spread*rnd(.35,.81)*(1-.23*(t/drop)**5)
+            joint = add(b,radial(phase2,rnd(.036,.112),rnd(-.021,.04)))
+            self.tube(b,joint,.002,.0013,(.081,.123,.027),3)
+            pitch = rnd(.28,1.38)
+            axis = radial(phase2,size*cos(pitch),-size*sin(pitch))
+            roll = rnd(-.62,.62)
+            side = radial(phase2+pi/2)
+            span = add(mul(side,cos(roll)),mul(unit(cross(axis,side)),sin(roll)))
+            self.blade(joint,axis,mul(span,size*rnd(.44,.56)),self.botany.randrange(4))
+            a = b
+
     def beam(self, a, b, width, depth, tint=WHITE, kind=TIMBER):
         # A sheared plank, with horizontal end cuts.
         ends = []
@@ -31,6 +78,7 @@ class Hall(Garden):
                      add(ring(h-.04),radial((i+1)*tau/24,r)),INK)
 
     def room(self, red=False):
+        self.botany = Random(71)
         box, tube, rnd = self.box, self.tube, self.rand
         # Daylight enters through the missing balcony door. The camera
         # faces the short end of the room, away from the opening.
@@ -120,10 +168,12 @@ class Hall(Garden):
             z=rnd(-2.7,1.9)
             if abs(x)<.75 and z>-.44: continue
             a=(x,rnd(.004,.016),z)
-            self.leaf(a,add(a,radial(i,rnd(.03,.13),rnd(.01,.05))),radial(i+pi/2,.026),
-                      mul(self.rng.choice([BARK,MOSS,(.46,.25,.073)]),rnd(.3,1)))
-        for i in range(10):
-            self.vine((rnd(.89,1.53),2.96,rnd(-2.32,-.59)),rnd(.48,3.2),.24)
+            size = rnd(.027,.089)
+            self.blade(a,radial(i,size,rnd(.006,.028)),radial(i+pi/2,size*.44),i%4,True)
+        for i in range(15):
+            self.vine((rnd(.79,1.53),2.96,rnd(-2.32,-.59)),rnd(.72,2.94),.222)
+        self.vine((1.17,2.96,.65),1.43,.235)
+        self.vine((1.07,2.96,.61),.91,.195)
         for i in range(14):
             self.vine((rnd(.12,1.39),2.99,rnd(-1.9,.1)),rnd(.13,.48),.18)
             plant(self,(rnd(.38,1.65),.01,rnd(-2.17,-.62)),rnd(.6,1.68))

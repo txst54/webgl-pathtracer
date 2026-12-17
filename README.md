@@ -20,6 +20,8 @@ The opening shot reconstructs the cluttered hallway from [ReSTIR GI](https://d1q
 
 [The scene builder](corridor.py) places geometry in metres. [The BVH builder](geometry.py) orders the triangles and spheres so a ray can skip whole subtrees. [The intersection code](gardens/trace.gpu) reads mesh UVs for scanned models and projects materials onto walls, floors and props. See [asset sources](ASSETS.md).
 
+The hanging vines use four scanned leaf textures. Each blade has a curved midrib, two lobes and an individual stem. The trace tests opacity before accepting a triangle hit, so the cutout affects camera rays, shadows and indirect paths. Live leaves scatter a fraction of paths through the opposite side. Fallen leaves use a dry tint and ordinary diffuse reflection. Edit `Hall.vine` and `Hall.blade` in [corridor.py](corridor.py) to change the growth pattern, then rerun `python3 serve.py` to rebuild both variants.
+
 [Transport](gardens/transport.gpu) follows perfect mirrors and smooth dielectrics to a diffuse receiver. Fresnel sampling chooses reflection or transmission, with total internal reflection and absorption inside the medium. The shadow test uses straight transmission, so it cannot focus caustics.
 
 [Reuse](gardens/reuse.gpu) keeps separate sun and hemisphere reservoirs. It traces up to two further diffuse hits, projects previous samples into the current view, and tests connections to neighbouring samples. The display filters illumination before applying albedo and tone maps after temporal accumulation. Limited bounce depth, finite history, spatial filtering, approximate visibility reuse and the tone-mapped sky introduce bias. This is a study of the technique, not the authors' renderer or original UE scene.

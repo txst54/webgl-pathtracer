@@ -67,6 +67,9 @@ fn transport(origin: vec3, ray: vec3, seed: float) -> Surface
     if h.t == FAR: return Surface(h.point,0,throughput*sky(d),-1)
     let n = h.normal
     throughput *= exp(-absorption*h.t)
+    // A thin leaf scatters part of its incident energy through the blade.
+    // Sample one hemisphere per path, including backlit silhouettes.
+    if h.kind == LEAF and random(seed+i) < .28: n = -n
     if h.kind == DIFFUSE or h.kind == LEAF or not optics
       return Surface(h.point,encode(n),throughput*h.tint,i)
     if h.kind == MIRROR
