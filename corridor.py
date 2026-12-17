@@ -8,6 +8,10 @@ from geometry import add, cross, unit, mul, radial, GLASS, MIRROR
 WHITE = (1,1,1)
 PLASTER, DAMP, RUST, TIMBER = range(10,14)
 
+# Metres. The rear opening controls fill and the return wall cuts the sunbeam.
+REAR_OPENING = .54
+RETURN_WALL_END = -1.18
+
 
 class Hall(Garden):
     def blade(self, base, axis, span, tile, dry=False):
@@ -148,10 +152,10 @@ class Hall(Garden):
         box((-1.6,0,5),(1.6,3.2,5.1),WHITE,PLASTER)
         # The adjacent bay catches sunlight behind the eye and bounces it back down the hall.
         box((1.5,0,-3),(1.65,3.2,-2.28),WHITE,DAMP)
-        box((1.5,0,-.65),(1.65,3.2,3.02),WHITE,PLASTER)
+        box((1.5,0,-.65),(1.65,3.2,5-REAR_OPENING),WHITE,PLASTER)
         box((1.5,2.71,-2.28),(1.65,3.2,-.65),WHITE,PLASTER)
         # Exterior return wall shades the doorway. Only a narrow shaft enters at the jamb.
-        box((2.04,0,-3.2),(2.17,3.3,-1.046),(.86,.82,.71),PLASTER)
+        box((2.04,0,-3.2),(2.17,3.3,RETURN_WALL_END),(.86,.82,.71),PLASTER)
         box((1.49,-.15,-2.29),(3.2,-.01,-.64),WHITE,8)
         for z in (-2.28,-.65):
             box((1.39,0,z-.06),(1.61,2.8,z+.06),WHITE,TIMBER)

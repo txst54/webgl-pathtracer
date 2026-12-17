@@ -24,6 +24,8 @@ The opening shot reconstructs the cluttered hallway from [ReSTIR GI](https://d1q
 
 [The scene builder](corridor.py) places geometry in metres. [The BVH builder](geometry.py) orders the triangles and spheres so a ray can skip whole subtrees. [The intersection code](gardens/trace.gpu) reads mesh UVs for scanned models and projects materials onto walls, floors and props. See [asset sources](ASSETS.md).
 
+To tune the lighting in both apartment views, edit [corridor.py](corridor.py) and run `python3 corridor.py`, then refresh. Decrease `REAR_OPENING` to reduce bounced daylight. Move `RETURN_WALL_END` farther negative to widen the sunlit strip across the floor. Both distances are in metres.
+
 The floorboards have staggered joints. Leaning boards have bevels and a local grain direction. Each pail uses cylindrical UVs to wrap the oxide pattern around its dents and rolled lip. Small strips of lifted plaster cast shadows onto the exposed wall.
 
 The plaster, wood and rust have separate geometry and shading normals. Rays start above the actual triangle, even when a detail map tilts the shading normal. The first visible surface evaluates a rough GGX highlight and diffuse cosine for the sun and each reused light direction. Neighbouring pixels share incoming light, keeping local grain and scratches in focus. The specular response and grazing-angle correction are bounded to limit bright outliers. Secondary diffuse hits use the simpler geometric response.
