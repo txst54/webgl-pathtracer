@@ -34,13 +34,16 @@ class Hall(Garden):
         box, tube, rnd = self.box, self.tube, self.rand
         # Daylight enters through the missing balcony door. The camera
         # faces the short end of the room, away from the opening.
-        box((-1.6,-.12,-3),(1.6,0,5),(.58,.52,.46),9)
-        box((-1.6,0,-3.1),(1.6,3.2,-3),(.69,.65,.57),DAMP)
+        box((-1.6,-.12,-3),(1.6,0,5),(1.19,1.09,.96),9)
+        box((-1.6,0,-3.1),(1.6,3.2,-3),(.97,.93,.89),PLASTER)
         box((-1.65,0,-3),(-1.5,3.2,5),(.73,.69,.6),PLASTER)
         box((-1.6,0,5),(1.6,3.2,5.1),WHITE,PLASTER)
+        # The adjacent bay catches sunlight behind the eye and bounces it back down the hall.
         box((1.5,0,-3),(1.65,3.2,-2.28),WHITE,DAMP)
-        box((1.5,0,-.65),(1.65,3.2,5),WHITE,PLASTER)
+        box((1.5,0,-.65),(1.65,3.2,2.62),WHITE,PLASTER)
         box((1.5,2.71,-2.28),(1.65,3.2,-.65),WHITE,PLASTER)
+        # Exterior return wall shades the doorway. Only a narrow shaft enters at the jamb.
+        box((2.04,0,-3.2),(2.17,3.3,-1.03),(.86,.82,.71),PLASTER)
         box((1.49,-.15,-2.29),(3.2,-.01,-.64),WHITE,8)
         for z in (-2.28,-.65):
             box((1.39,0,z-.06),(1.61,2.8,z+.06),WHITE,TIMBER)
@@ -53,7 +56,7 @@ class Hall(Garden):
                 x,z = -.3*5+.6*i,-3+.6*j
                 if (i,j) in [(0,5),(3,2),(4,3)]: continue
                 y = rnd(2.986,3.016)
-                box((x,y,z),(x+.592,3.06,z+.592),mul(WHITE,rnd(.54,.86)),PLASTER)
+                box((x,y,z),(x+.592,3.06,z+.592),mul(WHITE,rnd(.81,1.06)),PLASTER)
         for x in (-.38,-.31,.78):
             tube((x,0,-2.91),(x,3,-2.91),.032,.032,INK)
         for j in range(4):
@@ -68,6 +71,11 @@ class Hall(Garden):
         tube((-.14,2.31,0),(-.14,2.22,0),.075,.22,INK,32)
         tube((-.14,2.304,0),(-.14,2.211,0),.068,.219,(.65,.61,.48),32)
         self.ball((-.14,2.245,0),.046,(.6,.63,.52))
+        # Raised seams in the old plaster and an exposed electrical run.
+        for z in (-.33, .71, 1.82):
+            box((1.475,.11,z),(1.51,2.96,z+.058),(.69,.68,.61),DAMP)
+        tube((1.433,1.39,-.56),(1.433,3,-.56),.009,.009,INK)
+        box((1.398,1.36,-.604),(1.49,1.48,-.52),(.57,.52,.5),RUST)
         # A small silvered wall mirror and an green glass float.
         box((-1.496,.58,-1.44),(-1.44,2.25,-.58),WHITE,TIMBER)
         box((-1.44,.66,-1.37),(-1.43,2.17,-.65),SILVER,MIRROR)
@@ -85,16 +93,28 @@ class Hall(Garden):
             self.beam((.98,0,-.46+i*.16),(1.24,.68,-.46+i*.16),.063,.059)
         for y in (.1,.59):
             box((.93+y*.4,y,-.53),(1+y*.4,y+.09,.26),WHITE,TIMBER)
-        self.can(-1.04,-2.49,1.16,.36,WHITE)
-        self.can(-.97,-1.51,.28,.144,(2,.83,.48))
-        self.can(.89,.75,.38,.174,(2.6,1.66,.31))
+        self.can(-1.04,-2.49,1.16,.36,(.38,.33,.29))
+        self.can(-.97,-1.51,.28,.144,(1.26,.68,.47))
+        self.can(.89,.75,.38,.174,(.96,.73,.24))
         self.can(.02,-2.61,.53,.237,WHITE)
-        tube((-1.18,.081,.67),(-.16,.081,1.02),.082,.082,(1.45,1.13,.84),24)
+        tube((-1.18,.081,.67),(-.16,.081,1.02),.082,.082,(.24,.14,.083),24)
+        # Fallen metal lid resting on the pail, and a bowed wire handle.
+        center = (.63,.184,.565)
+        for i in range(32):
+            def edge(j):
+                a = j*tau/32
+                return add(center,(.141*cos(a),.177*cos(a),.226*sin(a)))
+            self.tri(center,edge(i),edge(i+1),(.54,.64,.59),RUST)
+            tube(edge(i),edge(i+1),.009,.009,INK,5)
+            def handle(j):
+                a = j*pi/32
+                return (.89+.18*cos(a),.33+.15*sin(a),.75+.097*sin(a))
+            tube(handle(i),handle(i+1),.005,.005,INK,4)
         for i in range(32):
             x,z=rnd(-1.32,1.2),rnd(-2.83,2.1)
             a=(x,.003+i*.00022,z)
             u,v=radial(i,.18),radial(i+pi/2,.125)
-            self.quad(a,add(a,u),add(add(a,u),v),add(a,v),mul(WHITE,rnd(.36,1.4)),DAMP)
+            self.quad(a,add(a,u),add(add(a,u),v),add(a,v),mul(WHITE,rnd(.79,1.53)),PLASTER)
         for i in range(560):
             x=self.rng.choice([-1,1])*rnd(.1,1.42)**.89
             z=rnd(-2.7,1.9)
@@ -102,13 +122,24 @@ class Hall(Garden):
             a=(x,rnd(.004,.016),z)
             self.leaf(a,add(a,radial(i,rnd(.03,.13),rnd(.01,.05))),radial(i+pi/2,.026),
                       mul(self.rng.choice([BARK,MOSS,(.46,.25,.073)]),rnd(.3,1)))
-        for i in range(19):
-            self.vine((rnd(.92,1.55),2.96,rnd(-2.32,-.59)),rnd(.48,3.2),.24)
+        for i in range(10):
+            self.vine((rnd(.89,1.53),2.96,rnd(-2.32,-.59)),rnd(.48,3.2),.24)
         for i in range(14):
             self.vine((rnd(.12,1.39),2.99,rnd(-1.9,.1)),rnd(.13,.48),.18)
             plant(self,(rnd(.38,1.65),.01,rnd(-2.17,-.62)),rnd(.6,1.68))
-        for i in range(12):
-            plant(self,(1.75,rnd(.02,1.46),rnd(-2.27,-.75)),rnd(1,2))
+        for i in range(5):
+            plant(self,(1.75,rnd(.02,.4),rnd(-2.27,-.75)),rnd(1,2))
+
+        # Fallen plaster accumulates along the skirting.
+        for i in range(145):
+            x = self.rng.choice([-1,1])*rnd(.84,1.41)
+            z = rnd(-2.58,1.15)
+            a = (x,.002,z)
+            radius = rnd(.014,.095)
+            top = add(a,(0,radius*rnd(.22,.49),0))
+            corners = [add(a,radial(j*tau/5,radius*rnd(.49,1.27))) for j in range(5)]
+            for j in range(5):
+                self.tri(corners[j-1],corners[j],top,(.86,.78,.67),DAMP)
 
 
 if __name__ == '__main__':

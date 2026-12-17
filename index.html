@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <base href="./gardens/">
+<link rel="icon" href="data:,">
 <title>ReSTIR GI · Abandoned apartment</title>
 <style>
 body {margin:0;background:#11110f;color:#dedcd5;font:14px system-ui;min-height:100vh;display:grid;place-items:center}
@@ -35,6 +36,7 @@ pre {max-width:90%;white-space:pre-wrap;overflow:auto}
 </main>
 <script>
 const url = new URL(location.href)
+if (url.searchParams.get("scene") === "custom") document.querySelector("#scene").add(new Option("Imported OBJ", "custom"))
 for (const select of document.querySelectorAll('select')) {
   const value = url.searchParams.get(select.id)
   if ([...select.options].some(option => option.value === value)) select.value = value

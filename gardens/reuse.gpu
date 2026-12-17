@@ -58,16 +58,17 @@ fn indirect(uv: vec2) -> Reservoir
     let incoming = last.tint
     if last.path >= 0: incoming *= sunlight(last.p,decode(last.normal),sunRay(52))
     glow *= sunlight(next.p,normal,sunRay(33)) + incoming
-  if next.path != 0: segment = vec3(0)
+  if next.path < 0: segment = d*FAR
+  if next.path > 0: segment = vec3(0)
   let fresh = candidate(segment,glow), old = previousPixel(h,uv)
   if not inside(old): return fresh
   return remember(h,history(visible,old),fresh,previous(old),56)
 
 struct Light
-  sunlit: vec3, bounced: vec3
+  sunlit: vec3, bounced: vec3, skyHit: float
 fn resolve(uv: vec2) -> Light
   let h = sample(visible,uv)
-  if h.path < 0: return Light(vec3(1),vec3(0))
+  if h.path < 0: return Light(vec3(1),vec3(0),0)
   let n = decode(h.normal), lamp = sample(direct,uv), bounce = sample(indirect,uv)
   for i in NEIGHBORS
     if stage < 3 or h.path != 0: break
@@ -84,6 +85,11 @@ fn resolve(uv: vec2) -> Light
       lamp = merge(lamp,sunSample,key+2)
     let r = sample(indirect,spot)
     if length(r.direction) < EPS: continue
+    if length(r.direction) > FAR*.5
+      let outgoing = unit(r.direction)
+      if dot(n,outgoing) > 0 and trace(h.p+EPS*n,outgoing,FAR).t == FAR
+        bounce = merge(bounce,r,key+3)
+      continue
     let target = other.p+r.direction, v = target-h.p, d = unit(v)
     if dot(n,d) <= 0: continue
     let seen = trace(h.p+EPS*n,d,length(v)+.02)
@@ -97,12 +103,15 @@ fn resolve(uv: vec2) -> Light
     if ratio < .33 or ratio > 3: continue
     r.mean *= ratio
     bounce = merge(bounce,r,key+3)
-  return Light(estimate(lamp),estimate(bounce))
+  // A path that escapes straight to the sky is direct illumination.
+  // Keep it separate from the sun so we can filter the noisy sky term.
+  if length(bounce.direction) > FAR*.5: return Light(estimate(lamp),estimate(bounce),1)
+  return Light(estimate(lamp),estimate(bounce),0)
 
 // Smooth irradiance before restoring the surface color, preserving texture detail.
 fn lighting(uv: vec2) -> vec3
   let h = sample(visible,uv), value = sample(resolve,uv)
-  let sum = value.bounced, weight = 1, n = decode(h.normal)
+  let skySum = value.bounced*value.skyHit, sum = value.bounced-skySum, weight = 1, n = decode(h.normal)
   if h.path == 0 and stage == 3
     for i in 16
       let a = 2.4*i + random(90)*tau
@@ -112,8 +121,10 @@ fn lighting(uv: vec2) -> vec3
       if other.path != 0 or dot(n,decode(other.normal)) < .97: continue
       if abs(dot(n,h.p-other.p)) > .005 or distance(h.p,other.p) > .14: continue
       let w = exp(-i*.1)
-      sum += sample(resolve,spot).bounced*w
+      let nearLight = sample(resolve,spot)
+      skySum += nearLight.bounced*(nearLight.skyHit*w)
+      sum += nearLight.bounced*((1-nearLight.skyHit)*w)
       weight += w
-  let directPart = value.sunlit if channel != 6 else vec3(0)
+  let directPart = value.sunlit+skySum/weight if channel != 6 else vec3(0)
   let indirectPart = sum/weight if channel != 5 else vec3(0)
   return h.tint*(directPart+indirectPart)

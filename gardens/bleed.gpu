@@ -1,5 +1,5 @@
 let data = json("bleed.json")
-let start = (.08, 1.52, 3.42), focus = (-.04, 1.04, -2.3), sun = (1,.82,.11)
+let start = (.08, 1.52, 3.42), focus = (-.04, 1.04, -2.3), sun = (1,.45,-.35)
 let env = texture("maps/chinese_garden.jpg")
-let exposure = 4
+let exposure = 9
 import "render.gpu"

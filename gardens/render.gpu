@@ -41,6 +41,8 @@ fn display(uv: vec2) -> vec3
   return clamp(mapped, 0, 1) ** (1/2.2)
 
 let samples = 0
+let modes = ["Full", "Direct", "Indirect"]
+let reuseNames = ["Fresh", "Temporal", "Spatial"]
 on frame
   let move = cam.back*(held("s")-held("w")) + cam.right*(held("d")-held("a")) + UP*(held("e")-held("q"))
   if move
@@ -48,6 +50,7 @@ on frame
     moving = true
   draw screen with display
   samples = 1 if moving or not average else samples + 1
-  hud("{samples} spp   ·   {fps:.0} fps")
+  let modeName = modes[channel-4], reuseName = reuseNames[stage-1]
+  hud("{modeName}  ·  {reuseName}  ·  {samples} spp")
   oldView = cam.viewproj
   moving = false

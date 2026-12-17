@@ -27,7 +27,7 @@ fn material(k: float, point: vec3, n: vec3, base: vec3, coords: vec2) -> vec3
   let paint = texel(k-5,st/size)
   if k == 10
     let stain = texel(6,st/3.6 + .23)
-    return base*paint*mix(vec3(1),stain, .36+.53*exp(-max(0,point.y)*2))
+    return base * min(vec3(.86), (paint*.46 + stain*1.38) * (1-.42*exp(-max(0,point.y)*2)))
   if k == 7: return paint*base*1.6
   return paint*base
 
@@ -81,6 +81,7 @@ fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
       best = t; normal = n; kind = p.w; color = shapes[k+3].xyz
   if best == limit: return Hit(best,origin+best*ray,UP,vec3(0),0,true)
   color = material(kind,origin+best*ray,normal,color,coords)
+  if kind >= 5: color = min(color,vec3(.94))
   if kind >= 5: kind = LEAF if kind == 5 else DIFFUSE
   let front = dot(ray,normal) < 0
   return Hit(best, origin + best*ray, normalize(normal if front else -normal), color, kind, front)
