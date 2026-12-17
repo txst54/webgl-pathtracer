@@ -1,8 +1,8 @@
 # ReSTIR GI · Abandoned apartment
 
-![Apartment at 48 samples per pixel](captures/apartment.png)
+![Apartment at 36 samples per pixel](captures/apartment.png)
 
-[Leaf detail](captures/leaves.png) · Both captures use the same scene and lighting with different camera positions.
+[Leaf detail](captures/leaves.png) · [Steel and wood detail](captures/steel.png) · All three views use the same lighting.
 
 Run these commands in the repository with Python 3.9 or later.
 
@@ -17,12 +17,14 @@ The opening shot reconstructs the cluttered hallway from [ReSTIR GI](https://d1q
 
 * Drag to orbit, scroll to dolly, WASD to move and QE to descend or ascend. R resets the view.
 * 1 uses fresh samples, 2 reuses temporal history and 3 adds spatial reuse and a surface-aware irradiance filter. P toggles progressive averaging independently.
-* O toggles specular transport. The disabled view treats optical materials as diffuse for inspection.
+* O toggles mirror and dielectric transport. The disabled view treats optical materials as diffuse for inspection.
 * Pick 320 × 180 for slower adapters. Larger sizes trace more rays per frame.
 
 ## How the scene renders
 
 [The scene builder](corridor.py) places geometry in metres. [The BVH builder](geometry.py) orders the triangles and spheres so a ray can skip whole subtrees. [The intersection code](gardens/trace.gpu) reads mesh UVs for scanned models and projects materials onto walls, floors and props. See [asset sources](ASSETS.md).
+
+The floorboards have staggered joints. Leaning boards have bevels and a local grain direction. Each pail uses cylindrical UVs to wrap the oxide pattern around its dents and rolled lip. Small strips of lifted plaster cast shadows onto the exposed wall.
 
 The plaster, wood and rust have separate geometry and shading normals. Rays start above the actual triangle, even when a detail map tilts the shading normal. The first visible surface evaluates a rough GGX highlight and diffuse cosine for the sun and each reused light direction. Neighbouring pixels share incoming light, keeping local grain and scratches in focus. The specular response and grazing-angle correction are bounded to limit bright outliers. Secondary diffuse hits use the simpler geometric response.
 
@@ -30,7 +32,7 @@ The hanging vines use four scanned leaf textures. Each blade has a curved midrib
 
 [Transport](gardens/transport.gpu) follows perfect mirrors and smooth dielectrics to a diffuse receiver. Fresnel sampling chooses reflection or transmission, with total internal reflection and absorption inside the medium. The shadow test uses straight transmission, so it cannot focus caustics.
 
-[Reuse](gardens/reuse.gpu) keeps separate sun and hemisphere reservoirs. It traces up to two further diffuse hits, projects previous samples into the current view, and tests connections to neighbouring samples. The display filters illumination before applying albedo and tone maps after temporal accumulation. Limited bounce depth, finite history, spatial filtering, approximate visibility reuse and the tone-mapped sky introduce bias. This is a study of the technique, not the authors' renderer or original UE scene.
+[Reuse](gardens/reuse.gpu) keeps separate sun and hemisphere reservoirs. It traces up to two further diffuse hits, projects previous samples into the current view, and tests connections to neighbouring samples. The display averages linear radiance over time. In spatial mode it also filters the result across nearby pixels with similar depth, orientation and tint before tone mapping. This last filter fades as the sample count rises. Limited bounce depth, finite history, spatial filtering, approximate visibility reuse and the tone-mapped sky introduce bias. This study uses an independent renderer and reconstructed scene.
 
 ## Try another mesh
 

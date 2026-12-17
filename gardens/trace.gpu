@@ -36,20 +36,23 @@ fn relief(tile: float, coords: vec2) -> vec3
   let raw = sample(detail,((tile%3,floor(tile/3))+local)/(3,2)).rgb
   return (2*raw.xy-1,raw.z)
 
-fn finish(k: float, point: vec3, n: vec3, coords: vec2, along: vec3, across: vec3) -> vec4
+fn finish(k: float, n: vec3, coords: vec2, along: vec3, across: vec3) -> vec4
   if k < 9: return (n,1)
-  let st = projection(k,point,n)
+  let st = coords
   let u = (1,0,0), v = (0,0,-1), axis = abs(n)
   if axis.x == max(axis): u = (0,0,1); v = UP
   else if axis.z == max(axis): v = UP
-  let bump = relief(k-9,st), strength = 1
+  let bump = relief(min(5,k-9),st), strength = 1
+  if k == 12 and dot(along,along) > .5
+    u = along; v = UP
+  if k == 13: strength = 1.42
   if k == 10
     bump = mix(bump,relief(2,st*2.8/3.6+.23),.65)
     strength = 2.2
   if k >= 14
     bump = relief(5,coords)
     u = along; v = across
-    strength = .52
+    strength = .36
   // Reproject the gradients onto the triangle for sloped wood and metal.
   let gradient = strength*(bump.x*u+bump.y*v)
   let shade = unit(n+gradient-dot(n,gradient)*n)
@@ -61,13 +64,17 @@ fn material(k: float, point: vec3, n: vec3, base: vec3, coords: vec2) -> vec3
     let leaf = sample(blades,coords).rgb ** 2.2
     if k == 15: return leaf.g * (1.27,.69,.21)
     let age = floor(coords.x*2) + 2*floor(coords.y*2)
-    return leaf * mix((.64,.85,.58),(1.12,1.04,.65),age/3)
+    return leaf * mix((.48,.64,.88),(.84,.82,.93),age/3)
   if k < 7: return texel(k-5,coords)
-  let st = projection(k,point,n)
+  let st = coords
   let paint = texel(k-5,st)
   if k == 10
     let stain = texel(6,st*2.8/3.6 + .23)
     return base * min(vec3(.86), (paint*.46 + stain*1.38) * (1-.42*exp(-max(0,point.y)*2)))
+  if k == 12
+    // Exposed oxide stays brown where the old paint has worn away.
+    let oxide = smoothstep(.07,.29,paint.r-paint.b)
+    return mix(paint*base,paint*(.54,.39,.31),oxide*.79)
   if k == 7: return paint*base*1.6
   return paint*base
 
@@ -83,6 +90,7 @@ fn cameraRay(uv: vec2) -> vec3
 fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
   let inv = 1 / (ray + vec3(TINY))
   let coords = vec2(0), along = vec3(0), across = vec3(0)
+  let mapping = vec3(0)
   let node = 0, best = limit, normal = vec3(0), kind = 0, color = vec3(0)
   while node < nodeCount
     let low = nodes[2*node], high = nodes[2*node+1]
@@ -112,7 +120,7 @@ fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
         if y < 0 or x+y > 1: continue
         t = dot(v,q)/det
         if t <= EPS or t >= best: continue
-        if u.w < 0
+        if u.w < 0 and p.w != 12 and p.w != 13
           let ab = shapes[k+3]
           coords = (1-x-y)*(-u.w-1,shapes[k+2].w) + x*ab.xy + y*ab.zw
           if p.w >= 14 and sample(blades,coords).a < .5: continue
@@ -125,11 +133,22 @@ fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
           if p.w == 5 and sample(mask,fract(coords)).r < .5: continue
         n = cross(u.xyz,v)
       if t <= EPS or t >= best: continue
+      mapping = (u.w,shapes[k+2].w,shapes[k+3].w)
       best = t; normal = n; kind = p.w; color = shapes[k+3].xyz
   if best == limit: return Hit(best,origin+best*ray,UP,vec4(0),vec3(0),0,true)
   let front = dot(ray,normal) < 0
   normal = unit(normal if front else -normal)
-  let surface = finish(kind,origin+best*ray,normal,coords,along,across)
+  if kind >= 7 and kind <= 13
+    let point = origin+best*ray
+    along = vec3(0)
+    if kind == 13 and mapping.x < 0
+      point -= point.y*(-16-mapping.x,0,mapping.y)
+    coords = projection(kind,point,normal)
+    if kind == 12 and mapping.x < 0
+      let radial = point.xz-(-16-mapping.x,mapping.y)
+      coords = (mapping.z*atan2(radial.y,radial.x)/tau,-point.y/.58)
+      along = unit((-radial.y,0,radial.x))
+  let surface = finish(kind,normal,coords,along,across)
   color = material(kind,origin+best*ray,normal,color,coords)
   if kind >= 5: color = min(color,vec3(.94))
   if kind >= 5: kind = LEAF if kind == 5 or kind == 14 else DIFFUSE

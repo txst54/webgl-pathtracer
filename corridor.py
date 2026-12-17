@@ -68,6 +68,10 @@ class Hall(Garden):
             self.tri(a,bottom[i-1],bottom[i],tint,kind)
             self.tri(b,top[i-1],top[i],tint,kind)
             self.quad(bottom[i-1],bottom[i],top[i],top[i-1],tint,kind)
+            # Undo the plank's lean when projecting the wood grain.
+            for _,_,data in self.primitives[-2:]:
+                data[7] = -16-(b[0]-a[0])/(b[1]-a[1])
+                data[11] = (b[2]-a[2])/(b[1]-a[1])
 
     def can(self, x,z,h,r,tint):
         # Rolled lip, pressed bands and a shallow impact dent below the rim.
@@ -86,6 +90,10 @@ class Hall(Garden):
             if previous:
                 for i in range(count):
                     self.quad(previous[i-1],previous[i],row[i],row[i-1],tint,RUST)
+                    # Spare channels hold the cylinder axis and a whole
+                    # number of texture repeats so the wrap seam closes.
+                    for _,_,data in self.primitives[-2:]:
+                        data[7],data[11],data[15] = -16-x,z,max(1,round(tau*r/.58))
             previous = row
         for i in range(count):
             self.tri((x,h*.94,z),row[i-1],row[i],INK)
@@ -183,7 +191,7 @@ class Hall(Garden):
         if red: box((1.33,0,-.58),(1.41,1.94,1.88),(1.62,.052,.019),PLASTER)
         for i in range(7):
             z=.99+i*.16
-            self.beam((.93,0,z),(1.33,1.43+rnd(-.02,.02),z-.13),.055,.145,mul(WHITE,rnd(.48,.88)))
+            self.beam((.93,0,z),(1.33,1.43+rnd(-.02,.02),z-.13),.055,.145,mul(WHITE,rnd(.61,1.08)))
             for y in (.21,1.22):
                 self.ball((.93+y*.28-.027,y,z-.09*y),.009,(.45,.39,.32),RUST)
         for y in (.15,1.16):
@@ -197,7 +205,7 @@ class Hall(Garden):
             box((.93+y*.4,y,-.53),(1+y*.4,y+.09,.26),WHITE,TIMBER)
         self.can(-1.04,-2.49,1.16,.36,(.38,.33,.29))
         self.can(-.97,-1.51,.28,.144,(1.26,.68,.47))
-        self.can(.89,.75,.38,.174,(.96,.73,.24))
+        self.can(.89,.75,.38,.174,(.62,.51,.33))
         self.can(.02,-2.61,.53,.237,WHITE)
         tube((-1.18,.081,.67),(-.16,.081,1.02),.082,.082,(.24,.14,.083),24)
         # Fallen metal lid resting on the pail, and a bowed wire handle.

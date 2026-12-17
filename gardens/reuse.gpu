@@ -58,8 +58,9 @@ fn indirect(uv: vec2) -> Reservoir
     let incoming = last.tint
     if last.path >= 0: incoming *= sunlight(last.p,decode(last.normal),sunRay(52))
     glow *= sunlight(next.p,normal,sunRay(33)) + incoming
+  // A miss is -1, which wraps to 15 under modulo. Test it before unpacking depth.
   if next.path < 0: segment = d*FAR
-  if next.path%16 > 0: segment = vec3(0)
+  else if next.path%16 > 0: segment = vec3(0)
   let fresh = candidate(segment,glow), old = previousPixel(h,uv)
   if not inside(old): return fresh
   return remember(h,history(visible,old),fresh,previous(old),56)

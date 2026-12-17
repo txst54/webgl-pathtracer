@@ -35,8 +35,28 @@ fn film(uv: vec2) -> Film
   let n = min(old.count + 1, 256)
   return Film(mix(old.mean, nowColor, 1/n), n)
 
+// Suppress isolated noisy samples on matching surfaces only. The filter
+// never enters the feedback loop and fades as the film converges.
+fn developed(uv: vec2) -> vec3
+  let center = sample(film,uv), h = sample(visible,uv)
+  if stage < 3 or h.path < 0 or h.path%16 != 0: return center.mean
+  let total = center.mean, weight = 1, n = decode(h.normal)
+  let strength = .54/(1+center.count/72)
+  for i in 9
+    if i == 4: continue
+    let offset = (i%3,floor(i/3))-1
+    let spot = uv+offset/(width,height)
+    let other = sample(visible,spot)
+    if other.path < 0 or other.path%16 != 0: continue
+    if abs(dot(n,other.p-h.p)) > .009 or dot(n,decode(other.normal)) < .87: continue
+    let contrast = distance(h.tint,other.tint)/(.04+length(h.tint))
+    let w = strength*exp(-6*contrast)/dot(offset,offset)
+    total += sample(film,spot).mean*w
+    weight += w
+  return total/weight
+
 fn display(uv: vec2) -> vec3
-  let c = sample(film, uv).mean * exposure
+  let c = developed(uv) * exposure
   let mapped = c * (2.51*c+.03) / (c*(2.43*c+.59)+.14)
   return clamp(mapped, 0, 1) ** (1/2.2)
 

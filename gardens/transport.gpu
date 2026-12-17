@@ -71,7 +71,7 @@ fn shadingNormal(code: float) -> vec3
 fn sheet(tint: vec3) -> vec3
   let vein = smoothstep(.24,.59,tint.r/max(.04,tint.g)) * smoothstep(.11,.42,tint.g)
   let thickness = 1 + .85*vein
-  return exp(-thickness*(2.37,1.59,3.21)) * smoothstep(.012,.14,tint.g)
+  return exp(-thickness*(2.74,1.86,2.97)) * smoothstep(.012,.14,tint.g)
 
 // Stop at the first diffuse surface, including those seen through a
 // dielectric or in a mirror. The surface can then participate in ReSTIR.
