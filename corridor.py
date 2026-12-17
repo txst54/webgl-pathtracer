@@ -57,32 +57,84 @@ class Hall(Garden):
             a = b
 
     def beam(self, a, b, width, depth, tint=WHITE, kind=TIMBER):
-        # A sheared plank, with horizontal end cuts.
-        ends = []
-        for p in (a,b):
-            ends.append([add(p,(x*width/2,0,z*depth/2)) for x,z in
-                         [(-1,-1),(1,-1),(1,1),(-1,1)]])
-        for end in ends:
-            self.quad(*end,tint,kind)
-        u,v = ends
-        for i in range(4):
-            self.quad(u[i-1],u[i],v[i],v[i-1],tint,kind)
+        # Chamfer the four long edges and split off a corner at the cut end.
+        w,d = width/2,depth/2
+        e = min(.005,w*.25,d*.25)
+        profile = [(-w+e,-d),(w-e,-d),(w,-d+e),(w,d-e),
+                   (w-e,d),(-w+e,d),(-w,d-e),(-w,-d+e)]
+        bottom = [add(a,(x,0,z)) for x,z in profile]
+        top = [add(b,(x,self.wear.uniform(-.014,.006),z)) for x,z in profile]
+        for i in range(8):
+            self.tri(a,bottom[i-1],bottom[i],tint,kind)
+            self.tri(b,top[i-1],top[i],tint,kind)
+            self.quad(bottom[i-1],bottom[i],top[i],top[i-1],tint,kind)
 
     def can(self, x,z,h,r,tint):
-        def ring(y): return (x,y,z)
-        self.tube(ring(0),ring(h),r*.9,r,tint,24,RUST)
-        for y in (.01,h*.8,h):
-            self.tube(ring(y),ring(y+.014),r+.008,r+.008,INK,24)
-        for i in range(24):
-            self.tri(ring(h-.04), add(ring(h-.04),radial(i*tau/24,r)),
-                     add(ring(h-.04),radial((i+1)*tau/24,r)),INK)
+        # Rolled lip, pressed bands and a shallow impact dent below the rim.
+        count = 48
+        previous = None
+        for y,scale in [(0,.92),(.02,.96),(.04,.96),(.06,.92),(.31,.943),
+                        (.33,.967),(.35,.945),(.54,.96),(.69,.975),(.71,1),
+                        (.73,.98),(.956,1),(.97,1.034),(.99,1.034),(1,.992),
+                        (.94,.956)]:
+            row = []
+            for i in range(count):
+                angle = tau*i/count
+                dent = .105*max(0,1-abs(y-.54)*3.7)*max(0,cos(angle-1.18))**15
+                radius = r*(scale-dent+.008*sin(5*angle+3*y))
+                row.append(add((x,h*y,z),radial(angle,radius)))
+            if previous:
+                for i in range(count):
+                    self.quad(previous[i-1],previous[i],row[i],row[i-1],tint,RUST)
+            previous = row
+        for i in range(count):
+            self.tri((x,h*.94,z),row[i-1],row[i],INK)
+
+    def floor(self):
+        # Match the longitudinal joints in the scanned planks. Stagger
+        # the end joints independently, with a dark subfloor in the gaps.
+        self.box((-1.6,-.12,-3),(1.6,-.016,5),INK)
+        joints = [0,132,248,358,469,573,679,794,904]
+        edges = [(k+j/1024)*1.92 for k in (-1,0,1) for j in joints]
+        for left,right in zip(edges,edges[1:]):
+            if right < -1.5 or left > 1.5: continue
+            z = -3
+            while z < 5:
+                end = min(5,z+self.wear.uniform(1.23,2.83))
+                y = self.wear.uniform(-.003,0)
+                tint = mul((1.19,1.09,.96),self.wear.uniform(.87,1.12))
+                self.box((left+.001,-.019,z),(right-.001,y,end-.003),tint,9)
+                z = end
+
+    def flaking(self, side, z, y, width, height):
+        # Irregular exposed substrate with a thin, lifted plaster rim.
+        def point(angle, radius, lift):
+            return (side*(1.5-lift), y+height*sin(angle)*radius,z+width*cos(angle)*radius)
+        center = (1.499*side,y,z)
+        rings = []
+        for i in range(56):
+            a = tau*i/56
+            r = .86+.12*sin(5*a+z)+.1*cos(9*a)+self.wear.uniform(-.14,.14)
+            lift = self.wear.uniform(.002,.012)
+            rings.append([point(a,r,.001),point(a,r+.015,lift),point(a,r+.084,0)])
+        for i,(a,b,c) in enumerate(rings):
+            u,v,w = rings[i-1]
+            self.tri(center,u,a,(.59,.49,.38),DAMP)
+            self.quad(u,v,b,a,(.76,.68,.52),DAMP)
+            self.quad(v,w,c,b,(1.11,1.06,.94),PLASTER)
 
     def room(self, red=False):
         self.botany = Random(71)
         box, tube, rnd = self.box, self.tube, self.rand
         # Daylight enters through the missing balcony door. The camera
         # faces the short end of the room, away from the opening.
-        box((-1.6,-.12,-3),(1.6,0,5),(1.19,1.09,.96),9)
+        self.wear = Random(8)
+        self.floor()
+        for side,z,y,w,h in [(-1,.12,.49,.44,.27),(-1,.56,.66,.118,.19),
+                             (-1,1.46,2.12,.31,.64),(1,.43,1.1,.16,.37),
+                             (1,1.47,2.06,.33,.17),(1,1.71,1.87,.11,.09),
+                             (1,-.39,2.34,.23,.45),(-1,-2.19,1.96,.29,.41)]:
+            self.flaking(side,z,y,w,h)
         box((-1.6,0,-3.1),(1.6,3.2,-3),(.97,.93,.89),PLASTER)
         box((-1.65,0,-3),(-1.5,3.2,5),(.73,.69,.6),PLASTER)
         box((-1.6,0,5),(1.6,3.2,5.1),WHITE,PLASTER)
@@ -124,7 +176,7 @@ class Hall(Garden):
             box((1.475,.11,z),(1.51,2.96,z+.058),(.69,.68,.61),DAMP)
         tube((1.433,1.39,-.56),(1.433,3,-.56),.009,.009,INK)
         box((1.398,1.36,-.604),(1.49,1.48,-.52),(.57,.52,.5),RUST)
-        # A small silvered wall mirror and an green glass float.
+        # A small silvered wall mirror and a green glass float.
         box((-1.496,.58,-1.44),(-1.44,2.25,-.58),WHITE,TIMBER)
         box((-1.44,.66,-1.37),(-1.43,2.17,-.65),SILVER,MIRROR)
         self.ball((.62,.123,1.18),.122,(3,.87,1.73),GLASS)
@@ -132,6 +184,8 @@ class Hall(Garden):
         for i in range(7):
             z=.99+i*.16
             self.beam((.93,0,z),(1.33,1.43+rnd(-.02,.02),z-.13),.055,.145,mul(WHITE,rnd(.48,.88)))
+            for y in (.21,1.22):
+                self.ball((.93+y*.28-.027,y,z-.09*y),.009,(.45,.39,.32),RUST)
         for y in (.15,1.16):
             x=.93+y*.28
             box((x,y,.86),(x+.076,y+.115,2.04),WHITE,TIMBER)

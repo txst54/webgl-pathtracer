@@ -20,7 +20,7 @@ NEIGHBORS := 3
 RADIUS := 7
 fn inside(uv: vec2) -> bool = min(uv) >= 0 and max(uv) < 1
 fn previousPixel(h: Surface, uv: vec2) -> vec2
-  if h.path != 0: return uv
+  if h.path%16 != 0: return uv
   let clip = oldView * (h.p,1)
   if clip.w <= 0: return vec2(-1)
   return clip.xy / clip.w * (.5,-.5) + .5
@@ -28,8 +28,8 @@ fn previousPixel(h: Surface, uv: vec2) -> vec2
 // Reject disocclusions and different specular paths. A mirror's virtual
 // image cannot be reprojected with the ordinary camera matrix.
 fn remember(h: Surface, old: Surface, fresh: Reservoir, saved: Reservoir, seed: float) -> Reservoir
-  if stage < 2 or frame == 0 or h.path < 0 or old.path != h.path: return fresh
-  if moving and h.path != 0: return fresh
+  if stage < 2 or frame == 0 or h.path < 0 or old.path%16 != h.path%16: return fresh
+  if moving and h.path%16 != 0: return fresh
   if distance(h.p,old.p) > .008*distance(cam.eye,h.p): return fresh
   if dot(decode(h.normal),decode(old.normal)) < .98: return fresh
   let last = saved
@@ -59,24 +59,24 @@ fn indirect(uv: vec2) -> Reservoir
     if last.path >= 0: incoming *= sunlight(last.p,decode(last.normal),sunRay(52))
     glow *= sunlight(next.p,normal,sunRay(33)) + incoming
   if next.path < 0: segment = d*FAR
-  if next.path > 0: segment = vec3(0)
+  if next.path%16 > 0: segment = vec3(0)
   let fresh = candidate(segment,glow), old = previousPixel(h,uv)
   if not inside(old): return fresh
   return remember(h,history(visible,old),fresh,previous(old),56)
 
 struct Light
-  sunlit: vec3, bounced: vec3, skyHit: float
+  sunlit: vec3, bounced: vec3, directionCode: float
 fn resolve(uv: vec2) -> Light
   let h = sample(visible,uv)
-  if h.path < 0: return Light(vec3(1),vec3(0),0)
+  if h.path < 0: return Light(h.tint,vec3(0),1)
   let n = decode(h.normal), lamp = sample(direct,uv), bounce = sample(indirect,uv)
   for i in NEIGHBORS
-    if stage < 3 or h.path != 0: break
+    if stage < 3 or h.path%16 != 0: break
     let key = 60+4*i, angle = tau*random(key)
     let spot = uv + RADIUS*sqrt(random(key+1))*(cos(angle),sin(angle))/(width,height)
     if not inside(spot): continue
     let other = sample(visible,spot)
-    if other.path != 0 or dot(n,decode(other.normal)) < .98: continue
+    if other.path%16 != 0 or dot(n,decode(other.normal)) < .98: continue
     if abs(dot(other.p-h.p,n)) > .003 or distance(other.p,h.p) > .16: continue
     let sunSample = sample(direct,spot)
     // Validate shadow edges before borrowing a sun sample.
@@ -105,26 +105,52 @@ fn resolve(uv: vec2) -> Light
     bounce = merge(bounce,r,key+3)
   // A path that escapes straight to the sky is direct illumination.
   // Keep it separate from the sun so we can filter the noisy sky term.
-  if length(bounce.direction) > FAR*.5: return Light(estimate(lamp),estimate(bounce),1)
-  return Light(estimate(lamp),estimate(bounce),0)
+  let sunlit = estimate(lamp)*response(h,lamp.direction)
+  let code = 1+encode(unit(bounce.direction if length(bounce.direction)>EPS else n))
+  return Light(sunlit,estimate(bounce),-code if length(bounce.direction)>FAR*.5 else code)
 
-// Smooth irradiance before restoring the surface color, preserving texture detail.
+// The reservoirs sample irradiance with the geometric cosine. Re-evaluate
+// the selected direction against the receiver's own normal and finish.
+// A rough GGX dielectric lobe models highlights on wood, oxide and cuticle.
+fn response(h: Surface, lightDir: vec3) -> vec3
+  if h.path < 0 or h.path%16 != 0: return h.tint
+  let geom = decode(h.normal), n = shadingNormal(h.path)
+  let view = unit(cam.eye-h.p), halfway = unit(view+lightDir)
+  let nl = max(0,dot(n,lightDir)), nv = max(0,dot(n,view))
+  let correction = min(3,nl/max(.04,dot(geom,lightDir)))
+  if nv <= 0: return h.tint*correction
+  let rough = (floor(h.path/16)%16)/15
+  if rough >= 1: return h.tint*correction
+  let a2 = rough**4, nh = max(0,dot(n,halfway))
+  let distribution = a2 / max(.00001,(1+(a2-1)*nh*nh)**2)
+  let fresnel = .04 + .96*(1-clamp(dot(view,halfway),0,1))**5
+  let masking = nl*sqrt(a2+(1-a2)*nv*nv) + nv*sqrt(a2+(1-a2)*nl*nl)
+  let spec = min(.85, .5*distribution*fresnel/max(.001,masking))
+  return correction*((1-fresnel)*h.tint+spec)
+
+fn shade(h: Surface, value: Light) -> vec3
+  return value.bounced*response(h,decode(abs(value.directionCode)-1))
+
+// Filter incoming light while keeping the local material and view direction.
 fn lighting(uv: vec2) -> vec3
   let h = sample(visible,uv), value = sample(resolve,uv)
-  let skySum = value.bounced*value.skyHit, sum = value.bounced-skySum, weight = 1, n = decode(h.normal)
-  if h.path == 0 and stage == 3
+  let local = shade(h,value)
+  let skySum = local if value.directionCode < 0 else vec3(0)
+  let sum = local-skySum, weight = 1, n = decode(h.normal)
+  if h.path%16 == 0 and stage == 3
     for i in 16
       let a = 2.4*i + random(90)*tau
       let spot = uv + sqrt(i+1)*(cos(a),sin(a))*1.4/(width,height)
       if not inside(spot): continue
       let other = sample(visible,spot)
-      if other.path != 0 or dot(n,decode(other.normal)) < .97: continue
+      if other.path%16 != 0 or dot(n,decode(other.normal)) < .97: continue
       if abs(dot(n,h.p-other.p)) > .005 or distance(h.p,other.p) > .14: continue
       let w = exp(-i*.1)
       let nearLight = sample(resolve,spot)
-      skySum += nearLight.bounced*(nearLight.skyHit*w)
-      sum += nearLight.bounced*((1-nearLight.skyHit)*w)
+      let contribution = shade(h,nearLight)*w
+      if nearLight.directionCode < 0: skySum += contribution
+      else: sum += contribution
       weight += w
   let directPart = value.sunlit+skySum/weight if channel != 6 else vec3(0)
   let indirectPart = sum/weight if channel != 5 else vec3(0)
-  return h.tint*(directPart+indirectPart)
+  return directPart+indirectPart

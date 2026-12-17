@@ -33,7 +33,7 @@ fn sunlight(p: vec3, n: vec3, d: vec3) -> vec3
     let blocker = trace(origin,d,FAR)
     if blocker.t == FAR: return light
     light *= exp(-absorption * blocker.t)
-    if blocker.kind == LEAF: light *= (.14,.29,.065)
+    if blocker.kind == LEAF: light *= sheet(blocker.tint)
     else if optics and (blocker.kind == GLASS or blocker.kind == WATER)
       absorption = blocker.tint if blocker.front else vec3(0)
       light *= .94
@@ -55,6 +55,24 @@ fn decode(code: float) -> vec3
   let z = 1 - abs(v.x) - abs(v.y)
   return unit((fold(v) if z < 0 else v,z))
 
+// Keep the geometric normal for ray offsets, rejection and reprojection.
+// The spare bits in path store a second octahedral normal and roughness.
+fn packPath(depth: float, shade: vec3, roughness: float) -> float
+  let pair = encode(shade)
+  let x = floor((pair%4096)/16), y = floor(pair/65536)
+  return depth + 16*round(roughness*15) + 256*x + 65536*y
+
+fn shadingNormal(code: float) -> vec3
+  let x = floor(code/256)%256, y = floor(code/65536)
+  return decode((16*x+7)+4096*(16*y+7))
+
+// Thin-sheet diffuse transmission. Chlorophyll absorbs red and blue.
+// The pale central vein is denser than the surrounding leaf tissue.
+fn sheet(tint: vec3) -> vec3
+  let vein = smoothstep(.24,.59,tint.r/max(.04,tint.g)) * smoothstep(.11,.42,tint.g)
+  let thickness = 1 + .85*vein
+  return exp(-thickness*(2.37,1.59,3.21)) * smoothstep(.012,.14,tint.g)
+
 // Stop at the first diffuse surface, including those seen through a
 // dielectric or in a mirror. The surface can then participate in ReSTIR.
 struct Surface
@@ -67,11 +85,18 @@ fn transport(origin: vec3, ray: vec3, seed: float) -> Surface
     if h.t == FAR: return Surface(h.point,0,throughput*sky(d),-1)
     let n = h.normal
     throughput *= exp(-absorption*h.t)
-    // A thin leaf scatters part of its incident energy through the blade.
-    // Sample one hemisphere per path, including backlit silhouettes.
-    if h.kind == LEAF and random(seed+i) < .28: n = -n
     if h.kind == DIFFUSE or h.kind == LEAF or not optics
-      return Surface(h.point,encode(n),throughput*h.tint,i)
+      let tint = h.tint, shade = h.finishData.xyz
+      if h.kind == LEAF
+        // Choose reflected or transmitted diffuse transport and divide by
+        // the choice probability. Both shadow and camera paths use sheet().
+        let transmission = sheet(tint)
+        let chance = clamp(transmission.g/max(.001,transmission.g+tint.g),.12,.65)
+        if random(seed+i) < chance
+          n = -n; shade = -shade
+          tint = transmission/chance
+        else: tint = tint/(1-chance)
+      return Surface(h.point,encode(n),throughput*tint,packPath(i,shade,h.finishData.w))
     if h.kind == MIRROR
       throughput *= h.tint
       d = reflect(d,n)
