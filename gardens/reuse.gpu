@@ -28,7 +28,7 @@ fn previousPixel(h: Surface, uv: vec2) -> vec2
 // Reject disocclusions and different specular paths. A mirror's virtual
 // image cannot be reprojected with the ordinary camera matrix.
 fn remember(h: Surface, old: Surface, fresh: Reservoir, saved: Reservoir, seed: float) -> Reservoir
-  if stage < 2 or frame == 0 or h.path < 0 or old.path%16 != h.path%16: return fresh
+  if gatesChanged or stage < 2 or frame == 0 or h.path < 0 or old.path%16 != h.path%16: return fresh
   if moving and h.path%16 != 0: return fresh
   if distance(h.p,old.p) > .008*distance(cam.eye,h.p): return fresh
   if dot(decode(h.normal),decode(old.normal)) < .98: return fresh

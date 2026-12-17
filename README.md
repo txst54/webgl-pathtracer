@@ -24,7 +24,9 @@ The opening shot reconstructs the cluttered hallway from [ReSTIR GI](https://d1q
 
 [The scene builder](corridor.py) places geometry in metres. [The BVH builder](geometry.py) orders the triangles and spheres so a ray can skip whole subtrees. [The intersection code](gardens/trace.gpu) reads mesh UVs for scanned models and projects materials onto walls, floors and props. See [asset sources](ASSETS.md).
 
-To tune the lighting in both apartment views, edit [corridor.py](corridor.py) and run `python3 corridor.py`, then refresh. Decrease `REAR_OPENING` to reduce bounced daylight. Move `RETURN_WALL_END` farther negative to widen the sunlit strip across the floor. Both distances are in metres.
+Both apartment views have live sliders below the canvas. **Direct gate** slides the outer wall beside the balcony door to change the sunbeam. **Indirect gate** moves the rear wall edge behind the camera to control the daylight that bounces down the hall. Values are geometric opening widths in metres. The two openings share the same light transport, so either can affect both direct and indirect light. Moving a slider clears lighting history and restarts accumulation. The URL keeps the widths across reloads. **Reset gates** restores 0.58 m and 0.40 m.
+
+The BVH stores the bounds of each closed wall. [The ray tracer](gardens/trace.gpu) shortens the solid box at intersection time, including its end face. This lets camera rays, reflections, shadows and bounces see the same geometry without a rebuild.
 
 The floorboards have staggered joints. Leaning boards have bevels and a local grain direction. Each pail uses cylindrical UVs to wrap the oxide pattern around its dents and rolled lip. Small strips of lifted plaster cast shadows onto the exposed wall.
 

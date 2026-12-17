@@ -1,4 +1,8 @@
 canvas(viewWidth, viewHeight, title: "ReSTIR GI")
+// Clear widths in metres, measured along Z from each fixed jamb.
+param directGate: float = .58 in 0..1.63 "Direct gate"
+param rearGate: float = .40 in 0..3 "Indirect gate"
+let lastDirect = directGate, lastRear = rearGate, gatesChanged = false
 FOV := 54
 let channel = 4
 let cam = camera(eye: start, target: focus, fov: FOV)
@@ -64,6 +68,9 @@ let samples = 0
 let modes = ["Full", "Direct", "Indirect"]
 let reuseNames = ["Fresh", "Temporal", "Spatial"]
 on frame
+  gatesChanged = directGate != lastDirect or rearGate != lastRear
+  if gatesChanged: moving = true
+  lastDirect = directGate; lastRear = rearGate
   let move = cam.back*(held("s")-held("w")) + cam.right*(held("d")-held("a")) + UP*(held("e")-held("q"))
   if move
     cam.pan(normalize(move), WALK_SPEED * min(dt, .08))

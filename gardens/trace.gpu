@@ -105,7 +105,18 @@ fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
       if i >= -low.w: break
       let k = 4 * (high.w - 1 + i), p = shapes[k], u = shapes[k+1]
       let delta = origin - p.xyz, t = limit, n = vec3(0)
-      if u.w > 0
+      if p.w < 0
+        // A moving box keeps its end face solid for camera, shadow and GI rays.
+        let gap = directGate if p.w == -1 else rearGate
+        let first = (p.xyz-origin)*inv, last = (u.xyz-(0,0,gap)-origin)*inv
+        let nearFace = min(first,last), farFace = max(first,last)
+        let entry = max(nearFace), leave = min(farFace)
+        if leave < max(entry,EPS) or entry >= best: continue
+        let face = nearFace if entry > EPS else farFace
+        t = entry if entry > EPS else leave
+        n = (1,0,0) if face.x == t else ((0,1,0) if face.y == t else (0,0,1))
+        if (entry > EPS) == (dot(n,ray) > 0): n = -n
+      else if u.w > 0
         let along = -dot(delta,ray), disc = along*along - dot(delta,delta) + u.w*u.w
         if disc <= 0: continue
         let r = sqrt(disc)
@@ -134,7 +145,8 @@ fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
         n = cross(u.xyz,v)
       if t <= EPS or t >= best: continue
       mapping = (u.w,shapes[k+2].w,shapes[k+3].w)
-      best = t; normal = n; kind = p.w; color = shapes[k+3].xyz
+      best = t; normal = n; color = shapes[k+3].xyz
+      kind = 10 if p.w < 0 else p.w
   if best == limit: return Hit(best,origin+best*ray,UP,vec4(0),vec3(0),0,true)
   let front = dot(ray,normal) < 0
   normal = unit(normal if front else -normal)
