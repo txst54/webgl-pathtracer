@@ -2,7 +2,7 @@
 
 ![Apartment at 36 samples per pixel](captures/apartment.png)
 
-[Leaf detail](captures/leaves.png) · [Steel and wood detail](captures/steel.png) · All three views use the same lighting.
+[Leaf detail](captures/leaves.png) · [Steel and wood detail](captures/steel.png) · Detail views were captured before narrowing the rear opening.
 
 Run these commands in the repository with Python 3.9 or later.
 
