@@ -1,0 +1,20 @@
+// Weighted reservoir sampling. A reservoir stands for many light samples but
+// stores one, chosen in proportion to its brightness, and their mean.
+struct Reservoir
+  direction: vec3, glow: vec3   // the chosen sample and the light it carries
+  mean: float, count: float     // mean brightness and number of samples seen
+fn brightness(c: vec3) -> float = dot(c,(.2126,.7152,.0722))
+fn candidate(d: vec3, c: vec3) -> Reservoir = Reservoir(d,c,brightness(c),1)
+
+// Combine two reservoirs as if every sample had passed through one.
+fn merge(a: Reservoir, b: Reservoir, seed: float) -> Reservoir
+  let sumA = a.mean*a.count, sumB = b.mean*b.count, count = a.count+b.count
+  let winner = a
+  if rng.random(seed)*(sumA+sumB) < sumB: winner = b
+  winner.count = count
+  winner.mean = (sumA+sumB)/max(1,count)
+  return winner
+
+// The winner was favoured for being bright. Keep its color, but scale it to
+// the mean brightness of everything it stands for.
+fn estimate(r: Reservoir) -> vec3 = r.glow * (r.mean/max(TINY,brightness(r.glow)))

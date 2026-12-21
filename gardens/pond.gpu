@@ -1,5 +1,0 @@
-let data = json("pond.json")
-let start = (2.03, 1.62, 4.86), focus = (-.25, 1.09, -.86), sun = (.64, 1, -.44)
-let exposure = .86
-let env = texture("maps/chinese_garden.jpg")
-import "render.gpu"

@@ -1,5 +1,11 @@
-import meshTree from "wgpudl/std/bvh.gpu"
-meshTree.nodes = bvh(rig("split_cube.dae").mesh.pos)
+import mesh from "../gpukit/gpu/mesh.gpu"
+import tree from "../gpukit/gpu/bvh.gpu"
+import triangles from "../gpukit/gpu/shapes.gpu"
+mesh.build(rig("cornell/split_cube.dae").mesh.pos)
+tree.nodes = mesh.nodes
+tree.test = triangles.triangleTest
+triangles.records = mesh.records
+triangles.epsilon = .00001
 
 type Point = vec3
 type Color = vec3
@@ -21,7 +27,7 @@ fn intersect(ray: vec3, origin: Point) -> Hit
   let disc = B * B - 4 * A * C, lamp = (-B - sqrt(disc)) / (2 * A) if disc > 0 else infinity
   if lamp > 0 and lamp < t: t = lamp
 
-  let meshHit = meshTree.nearest(origin, ray, infinity), normal = meshHit.normal
+  let meshHit = tree.nearest(origin, ray, infinity), normal = normalize(meshHit.normal)
   t = min(t, meshHit.t)
   let p = origin + ray * t, albedo = (.7295, .7355, .729) * .7
   if t == room

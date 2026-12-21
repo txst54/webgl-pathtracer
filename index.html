@@ -2,7 +2,6 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<base href="./gardens/">
 <link rel="icon" href="data:,">
 <title>ReSTIR GI · Abandoned apartment</title>
 <style>
@@ -102,7 +101,7 @@ app.addEventListener('ready', () => {
 })
 const width = Number(document.querySelector('#quality').value)
 document.querySelector('gpu-app script').textContent =
-  `let viewWidth = ${width}, viewHeight = ${width*9/16}\nimport "${document.querySelector('#scene').value}.gpu"`
+  `let viewWidth = ${width}, viewHeight = ${width*9/16}\nimport "scenes/${document.querySelector('#scene').value}.gpu"`
 </script>
-<script type="module" src="../wgpudl/dist/wgpudl.js"></script>
+<script type="module" src="wgpudl/dist/wgpudl.js"></script>
 </html>

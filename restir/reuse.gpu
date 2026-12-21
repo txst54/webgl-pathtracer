@@ -1,0 +1,104 @@
+// ReSTIR: draw one sun and one bounce sample per pixel, then borrow from the
+// previous frame (direct, indirect) and from nearby pixels (resolve).
+// Samples hold incoming light, cosine included, before the receiver's tint.
+HISTORY := 16        // frames of history a reservoir may stand for
+NEIGHBORS := 3
+RADIUS := 7          // pixels
+
+// The previous reservoir may be reused if it belongs to the same surface.
+fn sameSurface(h: Surface, old: Surface) -> bool
+  if missed(h) or depthOf(old) != depthOf(h): return false
+  if distance(h.p,old.p) > .008*distance(cam.eye,h.p): return false
+  return dot(code.decode(h.normal),code.decode(old.normal)) >= .98
+// A mirror's image cannot be reprojected, so keep it only while nothing moves.
+fn keepsHistory(h: Surface) -> bool
+  return stage >= TEMPORAL and frame > 0 and not gatesChanged and (plain(h) or not moving)
+fn previousPixel(h: Surface, uv: vec2) -> vec2
+  if plain(h): return view.project(h.p,oldView)
+  return uv
+fn remember(fresh: Reservoir, saved: Reservoir, seed: float) -> Reservoir
+  let last = saved
+  last.count = min(HISTORY,last.count)
+  return merge(fresh,last,seed)
+
+fn direct(uv: vec2) -> Reservoir
+  let h = sample(visible,uv), d = sunRay(SUN_SAMPLE)
+  if missed(h): return candidate(d,vec3(0))
+  let fresh = candidate(d,sunlight(h.p,code.decode(h.normal),d)), old = previousPixel(h,uv)
+  if not keepsHistory(h) or not view.onscreen(old): return fresh
+  if not sameSurface(h,history(visible,old)): return fresh
+  return remember(fresh,previous(old),SUN_HISTORY)
+
+// A bounce sample points at the second surface, so that a neighbour can
+// connect to the same place. The sky lies FAR away. A zero direction marks
+// a path that continued through a mirror or glass, which cannot be shared.
+fn indirect(uv: vec2) -> Reservoir
+  let h = sample(visible,uv)
+  if missed(h): return candidate(vec3(0),vec3(0))
+  let fresh = bounce(h), old = previousPixel(h,uv)
+  if not keepsHistory(h) or not view.onscreen(old): return fresh
+  if not sameSurface(h,history(visible,old)): return fresh
+  return remember(fresh,previous(old),BOUNCE_HISTORY)
+
+fn bounce(h: Surface) -> Reservoir
+  let n = code.decode(h.normal), d = rng.cosine(n,BOUNCE)
+  let second = transport(h.p+n*EPS,d,BOUNCE_PATH)
+  if missed(second): return candidate(d*FAR,second.tint)
+  let m = code.decode(second.normal)
+  let third = transport(second.p+m*EPS,rng.cosine(m,SECOND_BOUNCE),SECOND_PATH)
+  let incoming = third.tint
+  if not missed(third): incoming *= sunlight(third.p,code.decode(third.normal),sunRay(SECOND_SUN))
+  let glow = second.tint*(sunlight(second.p,m,sunRay(BOUNCE_SUN))+incoming)
+  return candidate(second.p-h.p if plain(second) else vec3(0),glow)
+
+fn fromSky(direction: vec3) -> bool = length(direction) > FAR*.5
+
+// The light arriving at a pixel after spatial reuse.
+struct Light
+  sunlit: vec3         // reflected sunlight
+  bounced: vec3        // incoming light from the bounce sample
+  directionCode: float // its direction, encoded plus one. Negative for the sky,
+                       // which counts as direct light.
+fn resolve(uv: vec2) -> Light
+  let h = sample(visible,uv)
+  if missed(h): return Light(h.tint,vec3(0),1)
+  let n = code.decode(h.normal), lamp = sample(direct,uv), glow = sample(indirect,uv)
+  for i in NEIGHBORS
+    if stage < SPATIAL or not plain(h): break
+    let key = NEIGHBOR+4*i, angle = tau*rng.random(key)
+    let spot = uv + RADIUS*sqrt(rng.random(key+1))*(cos(angle),sin(angle))/(width,height)
+    if not view.onscreen(spot): continue
+    let other = sample(visible,spot)
+    if not plain(other) or dot(n,code.decode(other.normal)) < .98: continue
+    if abs(dot(other.p-h.p,n)) > .003 or distance(other.p,h.p) > .16: continue
+    let sunSample = sample(direct,spot)
+    // Validate shadow edges before borrowing a sun sample.
+    let check = sunlight(h.p,n,sunSample.direction)
+    if abs(brightness(check)-brightness(sunSample.glow)) < .05: lamp = merge(lamp,sunSample,key+2)
+    let borrowed = reconnect(h,n,other,sample(indirect,spot))
+    if borrowed.count > 0: glow = merge(glow,borrowed,key+3)
+  let towards = unit(glow.direction if length(glow.direction) > EPS else n)
+  let direction = 1+code.encode(towards)
+  return Light(estimate(lamp)*response(h,lamp.direction), estimate(glow), -direction if fromSky(glow.direction) else direction)
+
+// Move a neighbour's bounce sample to surface h with normal n. A count of
+// zero means that it cannot be used here.
+fn reconnect(h: Surface, n: vec3, other: Surface, r: Reservoir) -> Reservoir
+  let unusable = Reservoir(vec3(0),vec3(0),0,0)
+  if length(r.direction) < EPS: return unusable
+  let from = unit(r.direction)
+  if fromSky(r.direction)
+    if dot(n,from) <= 0 or trace(h.p+EPS*n,from,FAR).t < FAR: return unusable
+    return r
+  let target = other.p+r.direction, v = target-h.p, d = unit(v)
+  if dot(n,d) <= 0: return unusable
+  let seen = trace(h.p+EPS*n,d,length(v)+.02)
+  if distance(seen.point,target) > .012: return unusable
+  // Change of solid angle when connecting the same secondary point
+  // to a different receiver. Reject unstable grazing connections.
+  let oldCos = dot(from,n) * -dot(from,seen.normal), newCos = dot(d,n) * -dot(d,seen.normal)
+  let ratio = newCos*dot(r.direction,r.direction) / max(TINY,oldCos*dot(v,v))
+  if ratio < .33 or ratio > 3: return unusable
+  let moved = r
+  moved.mean *= ratio
+  return moved

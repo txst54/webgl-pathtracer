@@ -2,3 +2,7 @@
 	path = wgpudl
 	url = https://github.com/txst54/wgpudl.git
 	branch = main
+[submodule "gpukit"]
+	path = gpukit
+	url = https://github.com/txst54/gpukit.git
+	branch = main

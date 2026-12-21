@@ -1,0 +1,109 @@
+// How light travels between surfaces: sky, sun, mirrors, glass and leaves.
+//
+// Random seeds. Each pass reads its own range so no two decisions share a
+// number. transport() uses up to MAX_SPECULAR seeds from its `seed`.
+CAMERA_JITTER := 0    // 0-1
+CAMERA_PATH := 2      // 2-9
+SUN_SAMPLE := 12      // 12-13
+SUN_HISTORY := 14
+BOUNCE := 20          // 20-21
+BOUNCE_PATH := 22     // 22-29
+BOUNCE_SUN := 33      // 33-34
+SECOND_BOUNCE := 36   // 36-37
+SECOND_PATH := 40     // 40-47
+SECOND_SUN := 52      // 52-53
+BOUNCE_HISTORY := 56
+NEIGHBOR := 60        // 60-71, four for each neighbour
+FILTER := 90
+
+SUN_POWER := (3.9, 3.24, 2.47)
+SUN_RADIUS := .029
+GLASS_IOR := 1.51
+WATER_IOR := 1.333
+MAX_SPECULAR := 8     // at most 15, see packPath
+MAX_BLOCKERS := 6
+
+fn sky(ray: vec3) -> vec3
+  let at = (.5+atan2(ray.z,ray.x)/tau, acos(clamp(ray.y,-1,1))/pi)
+  let daylight = sample(env,at).rgb ** 2.2
+  return daylight*2.2 + (.32,.38,.48)*max(0,ray.y)
+fn sunRay(seed: float) -> vec3 = rng.cone(unit(sun),SUN_RADIUS,seed)
+
+// Sunlight reaching p from direction d, including the cosine at p. Light
+// passes straight through leaves and glass, so it cannot focus caustics.
+fn sunlight(p: vec3, n: vec3, d: vec3) -> vec3
+  let cosine = dot(n,d)
+  if cosine <= 0: return vec3(0)
+  let light = SUN_POWER*cosine, origin = p+n*EPS, absorption = vec3(0)
+  for i in MAX_BLOCKERS
+    let blocker = trace(origin,d,FAR)
+    if blocker.t == FAR: return light
+    light *= optics.beer(absorption,blocker.t)
+    if blocker.surface == LEAF: light *= sheet(blocker.tint)
+    else if optical and (blocker.surface == GLASS or blocker.surface == WATER)
+      absorption = blocker.tint if blocker.front else vec3(0)
+      light *= .94
+    else: return vec3(0)
+    origin = blocker.point+d*EPS
+  return vec3(0)
+
+// Thin-sheet diffuse transmission. Chlorophyll absorbs red and blue.
+// The pale central vein is denser than the surrounding leaf tissue.
+fn sheet(tint: vec3) -> vec3
+  let vein = smoothstep(.24,.59,tint.r/max(.04,tint.g)) * smoothstep(.11,.42,tint.g)
+  let thickness = 1+.85*vein
+  return exp(-thickness*(2.74,1.86,2.97)) * smoothstep(.012,.14,tint.g)
+
+// A diffuse surface at the end of a path, in 8 floats. WebGPU guarantees only
+// 32 bytes per pixel for the outputs of a pass.
+struct Surface
+  p: vec3, normal: float   // geometric normal, used for offsets and matching
+  tint: vec3, path: float  // color times the path's throughput; see packPath
+MISS := -1
+
+// path holds the number of mirrors and lenses before the surface (4 bits),
+// roughness (4 bits) and the shading normal (16 bits). It is MISS if the path
+// left the scene, and then tint is the light it found. Test for a miss before
+// unpacking.
+fn packPath(depth: float, shading: vec3, roughness: float) -> float
+  return depth + 16*round(roughness*15) + 256*code.encode16(shading)
+fn missed(h: Surface) -> bool = h.path < 0
+fn depthOf(h: Surface) -> float = h.path%16
+fn roughnessOf(h: Surface) -> float = (floor(h.path/16)%16)/15
+fn shadingOf(h: Surface) -> vec3 = code.decode16(floor(h.path/256))
+// Seen directly, not in a mirror or through glass. Only these pixels can be
+// reprojected or share light with their neighbours. False for a miss.
+fn plain(h: Surface) -> bool = h.path%16 == 0
+
+// Follow mirrors and glass to the first diffuse surface, which can then
+// take part in ReSTIR.
+fn transport(origin: vec3, ray: vec3, seed: float) -> Surface
+  let p = origin, d = ray, throughput = vec3(1), absorption = vec3(0)
+  for i in MAX_SPECULAR
+    let h = trace(p,d,FAR), n = h.normal
+    if h.t == FAR: return Surface(h.point, 0, throughput*sky(d), MISS)
+    throughput *= optics.beer(absorption,h.t)
+    if h.surface == LEAF
+      // Choose reflected or transmitted diffuse transport and divide by
+      // the choice probability. Both shadow and camera paths use sheet().
+      let through = sheet(h.tint)
+      let chance = clamp(through.g/max(.001,through.g+h.tint.g),.12,.65)
+      if rng.random(seed+i) < chance
+        return Surface(h.point, code.encode(-n), throughput*through/chance, packPath(i,-h.shading,h.roughness))
+      return Surface(h.point, code.encode(n), throughput*h.tint/(1-chance), packPath(i,h.shading,h.roughness))
+    if h.surface == DIFFUSE or not optical
+      return Surface(h.point, code.encode(n), throughput*h.tint, packPath(i,h.shading,h.roughness))
+    if h.surface == MIRROR
+      throughput *= h.tint
+      d = reflect(d,n)
+    else
+      let bounce = optics.dielectric(d, n, WATER_IOR if h.surface == WATER else GLASS_IOR, h.front, rng.random(seed+i))
+      d = bounce.ray
+      if bounce.through: absorption = h.tint if h.front else vec3(0)
+    p = h.point + n*(EPS if dot(d,n) > 0 else -EPS)
+  return Surface(p, 0, vec3(0), MISS)
+
+// The first pass. Jitter within the pixel smooths edges as frames average.
+fn visible(uv: vec2) -> Surface
+  let jitter = (rng.random(CAMERA_JITTER),rng.random(CAMERA_JITTER+1))-.5
+  return transport(cam.eye, view.ray(uv+jitter/(width,height)), CAMERA_PATH)
