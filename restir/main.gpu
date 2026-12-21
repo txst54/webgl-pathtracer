@@ -1,0 +1,84 @@
+// The ReSTIR GI renderer: settings, wiring and the frame loop.
+//
+// The page supplies viewWidth and viewHeight, then imports a scene from
+// scenes/, which sets data, start, focus, sun, env and exposure and imports
+// this file. Everything in restir/ shares one namespace. Library modules are
+// all imported here, because an alias can only be declared once.
+//
+// Passes, each reading the ones before it:
+//   visible             transport.gpu   first diffuse surface at each pixel
+//   direct, indirect    reuse.gpu       one light sample each, merged with history
+//   resolve             reuse.gpu       merge samples from neighbouring pixels
+//   film.average        gpukit          mean of `lighting` over time
+//   display             shading.gpu     final filter and tone mapping
+canvas(viewWidth, viewHeight, title: "ReSTIR GI")
+import scene from "../gpukit/gpu/scenefile.gpu"
+import bvh from "../gpukit/gpu/bvh.gpu"
+import shapes from "../gpukit/gpu/shapes.gpu"
+import view from "../gpukit/gpu/camera.gpu"
+import rng from "../gpukit/gpu/sampling.gpu"
+import optics from "../gpukit/gpu/optics.gpu"
+import code from "../gpukit/gpu/encode.gpu"
+import film from "../gpukit/gpu/film.gpu"
+import tone from "../gpukit/gpu/tonemap.gpu"
+
+// Clear widths in metres, measured along Z from each fixed jamb.
+param directGate: float = .58 in 0..1.63 "Direct gate"
+param rearGate: float = .40 in 0..3 "Indirect gate"
+
+// What the keys choose
+FRESH := 1
+TEMPORAL := 2
+SPATIAL := 3
+FULL := 4
+DIRECT_ONLY := 5
+INDIRECT_ONLY := 6
+let stage = SPATIAL, channel = FULL, accumulate = true, optical = true
+
+// What changed since the last frame. `gatesChanged` also discards reservoirs.
+let moving = true, gatesChanged = false
+let lastDirect = directGate, lastRear = rearGate
+
+FAR := 10000      // a miss
+EPS := .00065     // how far rays start from a surface
+TINY := .0000001
+UP := (0, 1, 0)
+let cam = camera(eye: start, target: focus, fov: view.fov)
+let oldView = cam.viewproj
+view.cam = cam
+
+import "surface.gpu"
+import "transport.gpu"
+import "reservoir.gpu"
+import "reuse.gpu"
+import "shading.gpu"
+
+scene.load(data)
+bvh.nodes = scene.nodes
+bvh.test = shapes.test
+shapes.records = scene.records
+shapes.epsilon = EPS
+shapes.accept = opaque
+shapes.resize = slide
+film.source = lighting
+
+on key "1", "2", "3": stage = num(key); moving = true
+on key "4", "5", "6": channel = num(key); moving = true
+on key "p": accumulate = not accumulate; moving = true
+on key "o": optical = not optical; moving = true
+
+let samples = 0
+let stageNames = ["Fresh", "Temporal", "Spatial"]
+let channelNames = ["Full", "Direct", "Indirect"]
+on frame
+  gatesChanged = directGate != lastDirect or rearGate != lastRear
+  lastDirect = directGate; lastRear = rearGate
+  view.walk()
+  if gatesChanged or view.changed: moving = true
+  film.restart = moving or not accumulate
+  draw screen with display
+  samples = 1 if film.restart else samples + 1
+  let channelName = channelNames[channel-FULL], stageName = stageNames[stage-FRESH]
+  hud("{channelName}  ·  {stageName}  ·  {samples} spp")
+  oldView = cam.viewproj
+  moving = false; view.changed = false

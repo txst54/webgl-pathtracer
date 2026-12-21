@@ -1,0 +1,59 @@
+// Turn incoming light into the picture.
+
+// How surface h reflects light from a direction towards the camera, relative
+// to the geometric cosine already in the samples. Evaluating this per pixel
+// keeps grain sharp while pixels share light. Bounds limit bright outliers.
+fn response(h: Surface, light: vec3) -> vec3
+  if not plain(h): return h.tint
+  let n = shadingOf(h), toEye = unit(cam.eye-h.p), rough = roughnessOf(h)
+  let correction = min(3, max(0,dot(n,light)) / max(.04,dot(code.decode(h.normal),light)))
+  if rough >= 1 or dot(n,toEye) <= 0: return h.tint*correction
+  let gloss = optics.ggx(n,toEye,light,rough)
+  return correction*((1-gloss.fresnel)*h.tint + min(.85,gloss.specular))
+
+fn reflected(h: Surface, value: Light) -> vec3
+  return value.bounced*response(h,code.decode(abs(value.directionCode)-1))
+
+// Average incoming light over nearby pixels on the same surface, keeping the
+// local material. The sky and bounces are summed apart for the channel keys.
+FILTER_TAPS := 16
+fn lighting(uv: vec2) -> vec3
+  let h = sample(visible,uv), value = sample(resolve,uv), local = reflected(h,value)
+  let skySum = local if value.directionCode < 0 else vec3(0)
+  let sum = local-skySum, weight = 1, n = code.decode(h.normal)
+  if plain(h) and stage == SPATIAL
+    for i in FILTER_TAPS
+      let a = 2.4*i + rng.random(FILTER)*tau   // a spiral with a random turn
+      let spot = uv + sqrt(i+1)*(cos(a),sin(a))*1.4/(width,height)
+      if not view.onscreen(spot): continue
+      let other = sample(visible,spot)
+      if not plain(other) or dot(n,code.decode(other.normal)) < .97: continue
+      if abs(dot(n,h.p-other.p)) > .005 or distance(h.p,other.p) > .14: continue
+      let w = exp(-i*.1), near = sample(resolve,spot), light = reflected(h,near)*w
+      if near.directionCode < 0: skySum += light
+      else: sum += light
+      weight += w
+  let directPart = value.sunlit+skySum/weight if channel != INDIRECT_ONLY else vec3(0)
+  let indirectPart = sum/weight if channel != DIRECT_ONLY else vec3(0)
+  return directPart+indirectPart
+
+// Suppress isolated noisy samples on matching surfaces only. The filter
+// never enters the feedback loop and fades as the film converges.
+fn developed(uv: vec2) -> vec3
+  let center = sample(film.average,uv), h = sample(visible,uv)
+  if stage < SPATIAL or not plain(h): return center.mean
+  let total = center.mean, weight = 1, n = code.decode(h.normal)
+  let strength = .54/(1+center.count/72)
+  for i in 9
+    if i == 4: continue
+    let offset = (i%3,floor(i/3))-1, spot = uv+offset/(width,height)
+    let other = sample(visible,spot)
+    if not plain(other): continue
+    if abs(dot(n,other.p-h.p)) > .009 or dot(n,code.decode(other.normal)) < .87: continue
+    let contrast = distance(h.tint,other.tint)/(.04+length(h.tint))
+    let w = strength*exp(-6*contrast)/dot(offset,offset)
+    total += sample(film.average,spot).mean*w
+    weight += w
+  return total/weight
+
+fn display(uv: vec2) -> vec3 = tone.gamma(tone.filmic(developed(uv)*exposure))

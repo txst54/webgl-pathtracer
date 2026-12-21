@@ -1,0 +1,5 @@
+let data = json("scenes/corridor.json")
+let start = (.08, 1.52, 3.42), focus = (-.04, 1.04, -2.3)
+let sun = (1,.45,-.35), exposure = 9
+let env = texture("scenes/maps/chinese_garden.jpg")
+import "../restir/main.gpu"

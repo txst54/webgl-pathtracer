@@ -1,0 +1,148 @@
+// What a ray hits and what it is made of. The geometry comes from the scene
+// file. Material rows are described in scenes/build/materials.py.
+
+// How light continues after a hit
+DIFFUSE := 0
+MIRROR := 1
+GLASS := 2
+WATER := 3
+LEAF := 4
+// Color formulas
+STAINED := 1
+OXIDE := 2
+LIVING := 3
+DRIED := 4
+// Color files, then relief files
+ATLAS := 1
+GARDEN := 2
+BLADES := 3
+DETAIL := 1
+// Cutouts
+FERN_MASK := 1
+BLADE_ALPHA := 2
+// Texture mappings, as in gpukit/shapes.py
+UV := 1
+GRAIN := 2
+CYLINDER := 3
+
+BRIGHTEST := .94   // no textured surface reflects more
+let atlas = texture("scenes/maps/atlas.jpg"), garden = texture("scenes/maps/garden.jpg")
+let blades = texture("scenes/maps/arrowhead.png"), detail = texture("scenes/maps/detail.jpg")
+let mask = texture("scenes/maps/fern_alpha.png")
+
+struct Material
+  surface: float, look: float, cutout: float, scale: float
+  file: float, tile: float, gain: float
+  reliefFile: float, reliefTile: float, strength: float
+fn materialAt(id: float) -> Material
+  let row = 3*shapes.materialOf(id)
+  let a = scene.materials[row], b = scene.materials[row+1], c = scene.materials[row+2]
+  return Material(a.x, a.y, a.z, a.w, b.x, b.y, b.z, c.x, c.y, c.z)
+
+// Library hooks
+
+// Slide the end face of a gate inward to leave an opening of the chosen width.
+fn slide(tag: float, high: vec3) -> vec3
+  if tag == 0: return high
+  return high - (0, 0, directGate if tag == 1 else rearGate)
+
+// Leaves are cut out of their triangles by a texture.
+fn opaque(id: float, bary: vec2) -> bool
+  let cutout = scene.materials[3*shapes.materialOf(id)].z
+  if cutout == 0: return true
+  let at = meshUV(id,bary)
+  if cutout == BLADE_ALPHA: return sample(blades,at).a >= .5
+  return sample(mask,fract(at)).r >= .5
+
+fn meshUV(id: float, bary: vec2) -> vec2
+  let row = shapes.attributeOf(id), first = scene.attributes[row].zw, rest = scene.attributes[row+1]
+  return (1-bary.x-bary.y)*first + bary.x*rest.xy + bary.y*rest.zw
+
+// Texture coordinates and the world directions in which they increase. V runs
+// down an image, but normal maps point up, so v is the direction of -V.
+struct Chart
+  at: vec2, u: vec3, v: vec3
+
+// Project along the axis closest to the normal, in metres per repeat.
+fn planar(p: vec3, n: vec3, scale: float) -> Chart
+  let axis = abs(n), widest = max(axis)
+  if axis.x == widest: return Chart((p.z,-p.y)/scale, (0,0,1), UP)
+  if axis.z == widest: return Chart((p.x,-p.y)/scale, (1,0,0), UP)
+  return Chart(p.xz/scale, (1,0,0), (0,0,-1))
+
+fn chartAt(id: float, bary: vec2, p: vec3, n: vec3, scale: float) -> Chart
+  let row = shapes.attributeOf(id), map = scene.attributes[row]
+  if map.x == GRAIN: return planar(p-p.y*(map.y,0,map.z), n, scale)
+  if map.x == CYLINDER
+    let radial = p.xz-map.yz, height = scene.attributes[row+1].x
+    return Chart((map.w*atan2(radial.y,radial.x)/tau, -p.y/height), unit((-radial.y,0,radial.x)), UP)
+  if map.x == UV
+    // Solve the triangle's edges for the directions of U and V.
+    let ab = shapes.records[4*id+1].xyz, ac = shapes.records[4*id+2].xyz, rest = scene.attributes[row+1]
+    let da = rest.xy-map.zw, db = rest.zw-map.zw
+    let flip = 1 if da.x*db.y > da.y*db.x else -1
+    return Chart(meshUV(id,bary), flip*unit(db.y*ab-da.y*ac), flip*unit(db.x*ab-da.x*ac))
+  return planar(p, n, scale)
+
+// One tile of a texture sheet. Stay clear of the edges, which would blend
+// with the next tile.
+fn cell(tile: float, at: vec2, columns: float, rows: float) -> vec2
+  return ((tile%columns,floor(tile/columns)) + clamp(fract(at),.0005,.9995)) / (columns,rows)
+
+fn colorAt(file: float, tile: float, at: vec2) -> vec3
+  if file == ATLAS: return sample(atlas,cell(tile,at,3,3)).rgb ** 2.2
+  if file == GARDEN: return sample(garden,cell(tile,at,4,3)).rgb ** 2.2
+  return sample(blades,at).rgb ** 2.2
+
+// Tangent-space slope in xy and perceptual roughness in z, all linear.
+fn reliefAt(file: float, tile: float, at: vec2) -> vec3
+  let raw = vec3(0)
+  if file == DETAIL: raw = sample(detail,cell(tile,at,3,2)).rgb
+  else: raw = sample(garden,cell(tile,at,4,3)).rgb
+  return (2*raw.xy-1,raw.z)
+
+// A second, larger pattern hides the repeats of the plaster.
+fn stainAt(at: vec2) -> vec2 = at*2.8/3.6 + .23
+STAIN_COLOR := 6
+STAIN_RELIEF := 2
+
+fn paint(m: Material, at: vec2, p: vec3, tint: vec3) -> vec3
+  if m.file == 0: return tint
+  let color = colorAt(m.file,m.tile,at)
+  if m.look == STAINED
+    let stain = colorAt(ATLAS,STAIN_COLOR,stainAt(at))
+    let damp = 1-.42*exp(-max(0,p.y)*2)   // darker near the floor
+    color = min(vec3(.86), (color*.46 + stain*1.38)*damp)
+  if m.look == OXIDE
+    // Exposed oxide stays brown where the old paint has worn away.
+    let oxide = smoothstep(.07,.29,color.r-color.b)
+    return min(mix(color*tint, color*(.54,.39,.31), oxide*.79), vec3(BRIGHTEST))
+  if m.look == LIVING
+    // The four scanned blades run from young to old.
+    let age = floor(at.x*2) + 2*floor(at.y*2)
+    color *= mix((.48,.64,.88),(.84,.82,.93),age/3)
+  if m.look == DRIED: color = color.g * (1.27,.69,.21)
+  return min(color*tint*m.gain, vec3(BRIGHTEST))
+
+// Tilt the normal by the relief and return it with the roughness.
+fn finish(m: Material, chart: Chart, n: vec3) -> vec4
+  if m.reliefFile == 0: return (n,1)
+  let bump = reliefAt(m.reliefFile,m.reliefTile,chart.at)
+  if m.look == STAINED: bump = mix(bump, reliefAt(DETAIL,STAIN_RELIEF,stainAt(chart.at)), .65)
+  // Keep only the part of the slope that lies in the triangle's plane.
+  let slope = m.strength*(bump.x*chart.u + bump.y*chart.v)
+  return (unit(n + slope - dot(n,slope)*n), clamp(bump.z,.34,1))
+
+struct Hit
+  t: float, point: vec3
+  normal: vec3       // of the triangle, facing the ray
+  shading: vec3      // tilted by the relief map
+  roughness: float
+  tint: vec3, surface: float
+  front: bool        // the ray arrived from outside
+fn trace(origin: vec3, ray: vec3, limit: float) -> Hit
+  let c = bvh.nearest(origin,ray,limit), p = origin+c.t*ray
+  if c.t == limit: return Hit(limit, p, UP, UP, 1, vec3(0), DIFFUSE, true)
+  let front = dot(ray,c.normal) < 0, n = unit(c.normal if front else -c.normal)
+  let m = materialAt(c.id), chart = chartAt(c.id,c.uv,p,n,m.scale), relief = finish(m,chart,n)
+  return Hit(c.t, p, n, relief.xyz, relief.w, paint(m,chart.at,p,shapes.tintOf(c.id)), m.surface, front)

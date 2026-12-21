@@ -1,0 +1,93 @@
+import mesh from "../gpukit/gpu/mesh.gpu"
+import tree from "../gpukit/gpu/bvh.gpu"
+import triangles from "../gpukit/gpu/shapes.gpu"
+mesh.build(rig("cornell/split_cube.dae").mesh.pos)
+tree.nodes = mesh.nodes
+tree.test = triangles.triangleTest
+triangles.records = mesh.records
+triangles.epsilon = .00001
+
+type Point = vec3
+type Color = vec3
+struct Hit
+  t: float, p: Point, n: vec3
+  albedo: Color, emitter: bool
+
+// Cornell room, spherical light and a triangle mesh.
+let epsilon = .00001, infinity = 10000, radius = .5
+let light: Point = (0, 2, 0)
+fn emission() -> Color = (16.86, 10.76, 8.2) * .15
+
+fn intersect(ray: vec3, origin: Point) -> Hit
+  ray = unit(ray)
+  let a = (vec3(-3) - origin) / ray, b = (vec3(3) - origin) / ray
+  let room = min(max(a, b)), t = room if max(min(a, b)) < room else infinity
+  let delta = origin - light
+  let A = dot(ray, ray), B = 2 * dot(delta, ray), C = dot(delta, delta) - radius * radius
+  let disc = B * B - 4 * A * C, lamp = (-B - sqrt(disc)) / (2 * A) if disc > 0 else infinity
+  if lamp > 0 and lamp < t: t = lamp
+
+  let meshHit = tree.nearest(origin, ray, infinity), normal = normalize(meshHit.normal)
+  t = min(t, meshHit.t)
+  let p = origin + ray * t, albedo = (.7295, .7355, .729) * .7
+  if t == room
+    if p.x < -2.9999: albedo = (.117, .5125, .115) * .7
+    if p.x > 2.9999: albedo = (.711, .0555, .062) * .7
+    if abs(p.x) > 3 - epsilon: normal = (-sign(p.x), 0, 0)
+    else if abs(p.y) > 3 - epsilon: normal = (0, -sign(p.y), 0)
+    else: normal = (0, 0, -sign(p.z))
+  else if t == lamp: normal = (p - light) / radius
+  return Hit(t, p, normal, albedo, t == lamp and t != infinity)
+
+// The reference fullscreen quad lies halfway through the depth range.
+fn random(scale: vec3, seed: float) -> float = fract(sin(dot((fragCoord.xy, .5) + seed, scale)) * 43758.5453 + seed)
+fn hashValue(p: float) -> float = fract(sin(p * 43758.5453) * 43758.5453)
+fn pixelSeed() -> float
+  let p = fragCoord.xy + hashValue(uTime) * (1, -1)
+  return fract(sin(dot(p, (127.1, 311.7))) * 43758.5453)
+fn roulette(bounce: float) -> float
+  let key = (hashValue(36.7539 * bounce), hashValue(50.3658 * bounce), hashValue(306.2759 * bounce))
+  return random(key, dot(fragCoord.xy, (12.9898, 78.233)) + uTime * 17.13 + bounce * 91.71)
+fn sampleU(seed: float) -> float = random((12.9898, 78.233, 151.7182), seed)
+fn sampleV(seed: float) -> float = random((63.7264, 10.873, 623.6736), seed)
+fn cosineDirection(seed: float, n: vec3) -> vec3
+  let u = sampleU(seed), r = sqrt(u), angle = 2 * pi * sampleV(seed)
+  let s = cross(n, (1, 0, 0) if abs(n.x) < .5 else (0, 1, 0))
+  return unit(r * cos(angle) * s + r * sin(angle) * cross(n, s) + sqrt(1 - u) * n)
+fn lightPoint(seed: float) -> Point
+  let theta = 2 * pi * sampleU(seed), phi = acos(2 * sampleV(seed) - 1)
+  return light + radius * (cos(theta) * sin(phi), sin(theta) * sin(phi), cos(phi))
+fn pdfCosine(ray: vec3, n: vec3) -> float
+  let cosine = dot(ray, n)
+  return epsilon if cosine <= 0 else cosine / pi
+fn pdfLight(ray: vec3, origin: Point) -> float
+  let h = intersect(ray, origin)
+  if not h.emitter: return epsilon
+  let d2 = dot(-ray, -ray), angle = clamp(dot(unit(h.p - light), unit(-ray)), 0, 1)
+  if angle < epsilon or d2 < epsilon: return epsilon
+  return (1 / (4 * pi * radius * radius)) * d2 / angle
+fn balance(a: float, b: float) -> float = a / (a + b + epsilon)
+fn contribution(h: Hit, ray: vec3, a: float, b: float) -> Color
+  if a <= epsilon or b <= epsilon: return vec3(0)
+  return (h.albedo / pi) * clamp(dot(h.n, ray), 0, 1) * (16.86, 10.76, 8.2) * .15 * balance(a, b) / a
+
+// Balance one light sample against one BSDF sample at each bounce.
+fn path(origin: Point, ray: vec3) -> Color
+  let mask = vec3(1), color = vec3(0), survive: float = 1
+  for bounce in 4
+    if roulette(bounce) >= survive: break
+    mask /= survive
+    let h = intersect(ray, origin)
+    if h.t == infinity or (h.emitter and bounce > 0): break
+    if h.emitter: color += emission()
+    mask *= h.albedo
+    origin = h.p + h.n * epsilon
+    let l = unit(lightPoint(uTime + bounce * 11.71 + ray.x + ray.y * 91) - h.p)
+    let b = cosineDirection(uTime + bounce * 17.23 + ray.x + ray.y * 11 + 11, h.n)
+    let lightSample = contribution(h, l, pdfLight(l, origin), pdfCosine(l, h.n))
+    let bsdfSample = contribution(h, b, pdfCosine(b, h.n), pdfLight(b, origin))
+    color += (lightSample + bsdfSample) * mask
+    ray = cosineDirection(uTime + bounce * 71.51 + ray.x + ray.y * 61 + 23, h.n)
+    if pdfCosine(ray, h.n) <= epsilon: break
+    survive = min(max(mask), 1)
+  return color

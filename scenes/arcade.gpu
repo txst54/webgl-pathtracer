@@ -1,0 +1,5 @@
+let data = json("scenes/arcade.json")
+let start = (0, 1.64, 5.6), focus = (0, 1.37, -.7)
+let sun = (.84, 1, .31), exposure = .86
+let env = texture("scenes/maps/bellapais_abbey_cloister.jpg")
+import "../restir/main.gpu"
